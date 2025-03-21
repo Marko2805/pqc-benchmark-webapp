@@ -1,0 +1,19 @@
+# Rust build artifacts
+/target/
+Cargo.lock
+.cargo/
+
+# IDE specific files
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Results folders
+results/
+
+# Temporary and backup files
+*.rs.bk
+*.log
+*~
+.DS_Store
