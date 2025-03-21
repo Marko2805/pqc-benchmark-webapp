@@ -13,9 +13,9 @@
 - This configuration is necessary for to Rust find the OpenSSL libraries during compilation.
 
 The following configuration is if :
-OpenSSL root directory is located in`C:/Program Files/OpenSSL-Win64`.
-`libcrypto.lib` is in `C:\Program Files\OpenSSL-Win64\lib\VC\x64\MD`. 
-The [target.x86_64-pc-windows-msvc] section specifies configuration for a specific target platform which is for a 64-bit x86 architecture, Windows operating system and if you use msvc (Microsoft Visual C++ compiler) as a compiler.
+- OpenSSL root directory is located in`C:/Program Files/OpenSSL-Win64`.
+- `libcrypto.lib` is in `C:\Program Files\OpenSSL-Win64\lib\VC\x64\MD`. 
+- The [target.x86_64-pc-windows-msvc] section specifies configuration for a specific target platform which is for a 64-bit x86 architecture, Windows operating system and if you use msvc (Microsoft Visual C++ compiler) as a compiler.
 
 ```toml
 [env]
