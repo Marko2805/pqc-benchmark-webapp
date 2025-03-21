@@ -1,0 +1,26 @@
+[package]
+name = "crypto-benchmarks"
+version = "0.1.0"
+edition = "2024"
+authors = ["Rudolfo Cristo"]
+description = "Benchmarking tool for classical and post-quantum cryptographic algorithms"
+
+[dependencies]
+# Core functionality
+csv = "1.2"
+serde = { version = "1.0", features = ["derive"] }
+rand = "0.8"
+rand_core = "0.6"
+chrono = "0.4"
+clap = "3.2"
+#openssl-sys = "0.9"
+
+# Classical cryptography
+rsa = "0.9.2"
+sha2 = "0.10"
+p256 = { version = "0.13", features = ["ecdh"] }
+p384 = { version = "0.13", features = ["ecdh"] }
+ed25519-dalek = "2.0"
+
+# Post-quantum cryptography - liboqs Rust bindings
+oqs = { version = "0.10.1", default-features = true }
