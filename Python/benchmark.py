@@ -728,8 +728,8 @@ def run_benchmarks():
         
         # ECDH
         try:
-            benchmark_ecdh(curve=ec.SECP256R1)  # P-256
-            benchmark_ecdh(curve=ec.SECP384R1)  # P-384
+            benchmark_ecdh(curve=ec.SECP256R1())  # P-256
+            benchmark_ecdh(curve=ec.SECP384R1())  # P-384
         except Exception as e:
             print(f"Error benchmarking ECDH: {e}")
         
