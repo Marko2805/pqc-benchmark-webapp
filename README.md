@@ -1,7 +1,7 @@
 # Post-Quantum Cryptography
 
 **The project is under construction. Information about the project will be available here.**
-[You can find the link to the wiki by clicking here.](https://gitlab.com/adnan.binjos/post_quantum_cryptography_group6/-/wikis/home)
+[You can find the wiki by clicking here.](https://gitlab.com/adnan.binjos/post_quantum_cryptography_group6/-/wikis/home). For more information about the different dependencies and requirements concerning the Scripts, please refer to the section 4. of the wiki.
 
 ## Overview
 This project explores Post-Quantum Cryptography (PQC)—cryptographic algorithms designed to be secure against both classical and quantum attacks. Our focus is on the practical implementation and performance analysis of PQC schemes.
