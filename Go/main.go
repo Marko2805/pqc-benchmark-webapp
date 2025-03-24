@@ -21,17 +21,17 @@ import (
 )
 
 const (
-	NUM_RUNS   = 5 // Nombre d'exécutions pour chaque algorithme
+	NUM_RUNS   = 5 // Number of executions for each algorithm
 	MESSAGE    = "Alice and Bob walk into a cryptography conference. Alice whispers to Bob, \"I just developed an unbreakable encryption scheme!\"Bob replies, \"That's great! Who did you tell?\"Alice says, \"I only told Eve.\"Bob sighs and says, \"Well, now the whole world knows.\""
-	OUTPUT_DIR = "./Go/results" // Dossier de sortie pour les résultats
+	OUTPUT_DIR = "./Go/results" // Output directory for results
 )
 
-// Structure pour stocker les résultats des benchmarks
+// Structure to store benchmark results
 type BenchmarkResult struct {
 	Algorithm          string
-	Type               string  // "Classical" ou "Post-Quantum"
-	Subtype            string  // "KEM" ou "Signature"
-	KeyGenAvg          float64 // en secondes
+	Type               string  // "Classical" or "Post-Quantum"
+	Subtype            string  // "KEM" or "Signature"
+	KeyGenAvg          float64 // in seconds
 	KeyGenStd          float64
 	SignAvg            float64
 	SignStd            float64
@@ -48,14 +48,14 @@ type BenchmarkResult struct {
 	CiphertextOverhead int
 }
 
-// Stockage global des résultats
+// Global storage for results
 var results []BenchmarkResult
 
-// Benchmark des algorithmes KEM post-quantiques
+// Benchmark for post-quantum KEM algorithms
 func benchmarkPQKEM(kemName string) {
 	fmt.Printf("\nBenchmarking KEM: %s\n", kemName)
 
-	// Variables pour stocker les temps et calculs statistiques
+	// Variables to store times and statistical calculations
 	keygenTimes := make([]float64, NUM_RUNS)
 	encapTimes := make([]float64, NUM_RUNS)
 	decapTimes := make([]float64, NUM_RUNS)
@@ -65,7 +65,7 @@ func benchmarkPQKEM(kemName string) {
 	for i := 0; i < NUM_RUNS; i++ {
 		fmt.Printf("  Run %d/%d...\n", i+1, NUM_RUNS)
 
-		// Initialiser le KEM
+		// Initialize the KEM
 		client := oqs.KeyEncapsulation{}
 		if err := client.Init(kemName, nil); err != nil {
 			log.Fatalf("Error initializing KEM: %v", err)
@@ -78,7 +78,7 @@ func benchmarkPQKEM(kemName string) {
 		}
 		defer server.Clean()
 
-		// Génération des clés
+		// Key generation
 		start := time.Now()
 		publicKey, err := client.GenerateKeyPair()
 		if err != nil {
@@ -97,7 +97,7 @@ func benchmarkPQKEM(kemName string) {
 		encapTime := time.Since(start).Seconds()
 		encapTimes[i] = encapTime
 
-		// Décapsulation
+		// Decapsulation
 		start = time.Now()
 		sharedSecretClient, err := client.DecapSecret(ciphertext)
 		if err != nil {
@@ -106,12 +106,12 @@ func benchmarkPQKEM(kemName string) {
 		decapTime := time.Since(start).Seconds()
 		decapTimes[i] = decapTime
 
-		// Vérification
+		// Verification
 		if !bytes.Equal(sharedSecretClient, sharedSecretServer) {
 			log.Fatal("Shared secrets don't match!")
 		}
 
-		// Stocker les tailles (une seule fois suffit)
+		// Store sizes (only once is enough)
 		if i == 0 {
 			publicKeySize = len(publicKey)
 			secretKeySize = len(secretKey)
@@ -120,7 +120,7 @@ func benchmarkPQKEM(kemName string) {
 		}
 	}
 
-	// Calculer les moyennes et écarts-types
+	// Calculate averages and standard deviations
 	keygenAvg := average(keygenTimes)
 	keygenStd := stdDev(keygenTimes)
 	encapAvg := average(encapTimes)
@@ -128,7 +128,7 @@ func benchmarkPQKEM(kemName string) {
 	decapAvg := average(decapTimes)
 	decapStd := stdDev(decapTimes)
 
-	// Stocker les résultats
+	// Store results
 	result := BenchmarkResult{
 		Algorithm:      kemName,
 		Type:           "Post-Quantum",
@@ -146,7 +146,7 @@ func benchmarkPQKEM(kemName string) {
 
 	results = append(results, result)
 
-	// Afficher les résultats
+	// Display results
 	fmt.Printf("  Results for %s:\n", kemName)
 	fmt.Printf("    Key Generation: %.6fs ± %.6fs\n", keygenAvg, keygenStd)
 	fmt.Printf("    Encapsulation:  %.6fs ± %.6fs\n", encapAvg, encapStd)
@@ -157,11 +157,11 @@ func benchmarkPQKEM(kemName string) {
 	fmt.Printf("    Shared Secret:  %d bytes\n", sharedSecretSize)
 }
 
-// Benchmark des algorithmes de signature post-quantiques
+// Benchmark for post-quantum signature algorithms
 func benchmarkPQSig(sigName string) {
 	fmt.Printf("\nBenchmarking Signature: %s\n", sigName)
 
-	// Variables pour stocker les temps et calculs statistiques
+	// Variables to store times and statistical calculations
 	keygenTimes := make([]float64, NUM_RUNS)
 	signTimes := make([]float64, NUM_RUNS)
 	verifyTimes := make([]float64, NUM_RUNS)
@@ -172,7 +172,7 @@ func benchmarkPQSig(sigName string) {
 	for i := 0; i < NUM_RUNS; i++ {
 		fmt.Printf("  Run %d/%d...\n", i+1, NUM_RUNS)
 
-		// Initialiser la signature
+		// Initialize the signature
 		signer := oqs.Signature{}
 		if err := signer.Init(sigName, nil); err != nil {
 			log.Fatalf("Error initializing signature: %v", err)
@@ -185,7 +185,7 @@ func benchmarkPQSig(sigName string) {
 		}
 		defer verifier.Clean()
 
-		// Génération des clés
+		// Key generation
 		start := time.Now()
 		publicKey, err := signer.GenerateKeyPair()
 		if err != nil {
@@ -204,7 +204,7 @@ func benchmarkPQSig(sigName string) {
 		signTime := time.Since(start).Seconds()
 		signTimes[i] = signTime
 
-		// Vérification
+		// Verification
 		start = time.Now()
 		isValid, err := verifier.Verify(msgBytes, signature, publicKey)
 		if err != nil || !isValid {
@@ -213,7 +213,7 @@ func benchmarkPQSig(sigName string) {
 		verifyTime := time.Since(start).Seconds()
 		verifyTimes[i] = verifyTime
 
-		// Stocker les tailles (une seule fois suffit)
+		// Store sizes (only once is enough)
 		if i == 0 {
 			publicKeySize = len(publicKey)
 			secretKeySize = len(secretKey)
@@ -221,7 +221,7 @@ func benchmarkPQSig(sigName string) {
 		}
 	}
 
-	// Calculer les moyennes et écarts-types
+	// Calculate averages and standard deviations
 	keygenAvg := average(keygenTimes)
 	keygenStd := stdDev(keygenTimes)
 	signAvg := average(signTimes)
@@ -229,7 +229,7 @@ func benchmarkPQSig(sigName string) {
 	verifyAvg := average(verifyTimes)
 	verifyStd := stdDev(verifyTimes)
 
-	// Stocker les résultats
+	// Store results
 	result := BenchmarkResult{
 		Algorithm:      sigName,
 		Type:           "Post-Quantum",
@@ -247,7 +247,7 @@ func benchmarkPQSig(sigName string) {
 
 	results = append(results, result)
 
-	// Afficher les résultats
+	// Display results
 	fmt.Printf("  Results for %s:\n", sigName)
 	fmt.Printf("    Key Generation: %.6fs ± %.6fs\n", keygenAvg, keygenStd)
 	fmt.Printf("    Signing:        %.6fs ± %.6fs\n", signAvg, signStd)
@@ -257,29 +257,29 @@ func benchmarkPQSig(sigName string) {
 	fmt.Printf("    Signature:      %d bytes\n", signatureSize)
 }
 
-// Exporter les résultats vers un fichier CSV
+// Export results to a CSV file
 func exportResults() {
-	// Créer le dossier de sortie s'il n'existe pas
+	// Create output directory if it doesn't exist
 	if err := os.MkdirAll(OUTPUT_DIR, 0755); err != nil {
 		log.Fatalf("Error creating output directory: %v", err)
 	}
 
-	// Générer le nom de fichier avec un timestamp
+	// Generate filename with timestamp
 	timestamp := time.Now().Format("20060102_150405")
 	filename := filepath.Join(OUTPUT_DIR, fmt.Sprintf("crypto_comparison_%s.csv", timestamp))
 
-	// Créer le fichier CSV
+	// Create CSV file
 	file, err := os.Create(filename)
 	if err != nil {
 		log.Fatalf("Error creating CSV file: %v", err)
 	}
 	defer file.Close()
 
-	// Préparer le writer CSV
+	// Prepare CSV writer
 	writer := csv.NewWriter(file)
 	defer writer.Flush()
 
-	// Écrire l'en-tête
+	// Write header
 	headers := []string{
 		"algorithm", "type", "subtype",
 		"keygen_avg", "keygen_std",
@@ -295,7 +295,7 @@ func exportResults() {
 		log.Fatalf("Error writing CSV header: %v", err)
 	}
 
-	// Écrire les données
+	// Write data
 	for _, r := range results {
 		row := []string{
 			r.Algorithm,
@@ -326,16 +326,16 @@ func exportResults() {
 	fmt.Printf("\nResults exported to %s\n", filename)
 }
 
-// Fonction principale pour exécuter les benchmarks
+// Main function to run the benchmarks
 func runBenchmarks() {
 	fmt.Println("Starting Cryptographic Algorithm Benchmarks")
 	fmt.Printf("Number of runs per algorithm: %d\n", NUM_RUNS)
 	fmt.Printf("System information: %s %s (%s)\n", runtime.GOOS, runtime.GOARCH, runtime.Version())
 
-	// Algorithmes classiques
+	// Classical algorithms
 	fmt.Println("\n=== Classical Cryptography Benchmarks ===")
 
-	// RSA pour KEM et signature
+	// RSA for KEM and signature
 	fmt.Println("\n--- Classical Key Encapsulation Mechanisms (KEM) ---")
 	// RSA KEM
 	benchmarkRSAKEM(2048)
@@ -346,7 +346,7 @@ func runBenchmarks() {
 	benchmarkECDH(elliptic.P256(), "P256")
 	benchmarkECDH(elliptic.P384(), "P384")
 
-	// Signatures classiques
+	// Classical signatures
 	fmt.Println("\n--- Classical Digital Signature Algorithms ---")
 	// RSA-PSS
 	benchmarkRSAPSS(2048)
@@ -357,7 +357,7 @@ func runBenchmarks() {
 	benchmarkEd25519()
 
 	// Post-quantum algorithms
-	// Vérifier si la bibliothèque liboqs est disponible
+	// Check if the liboqs library is available
 	var liboqsAvailable bool
 	defer func() {
 		if r := recover(); r != nil {
@@ -366,7 +366,7 @@ func runBenchmarks() {
 		}
 	}()
 
-	// Test si liboqs est utilisable
+	// Test if liboqs is usable
 	try := func() {
 		liboqsVersion := oqs.LiboqsVersion()
 		if liboqsVersion != "" {
@@ -412,7 +412,7 @@ func runBenchmarks() {
 		}
 	}
 
-	// Exporter les résultats
+	// Export results
 	if len(results) > 0 {
 		exportResults()
 	} else {
@@ -420,7 +420,7 @@ func runBenchmarks() {
 	}
 }
 
-// Fonctions utilitaires pour les calculs statistiques
+// Utility functions for statistical calculations
 func average(values []float64) float64 {
 	if len(values) == 0 {
 		return 0
@@ -456,12 +456,12 @@ func sqrt(x float64) float64 {
 	return z
 }
 
-// Benchmark RSA KEM (simule le KEM avec RSA-OAEP)
+// Benchmark RSA KEM (simulates KEM with RSA-OAEP)
 func benchmarkRSAKEM(keySize int) {
 	algorithmName := fmt.Sprintf("RSA-KEM-%d", keySize)
 	fmt.Printf("\nBenchmarking %s...\n", algorithmName)
 
-	// Variables pour stocker les temps
+	// Variables to store times
 	keygenTimes := make([]float64, NUM_RUNS)
 	encryptTimes := make([]float64, NUM_RUNS)
 	decryptTimes := make([]float64, NUM_RUNS)
@@ -471,7 +471,7 @@ func benchmarkRSAKEM(keySize int) {
 	for i := 0; i < NUM_RUNS; i++ {
 		fmt.Printf("  Run %d/%d...\n", i+1, NUM_RUNS)
 
-		// Génération de clé
+		// Key generation
 		start := time.Now()
 		privateKey, err := rsa.GenerateKey(rand.Reader, keySize)
 		if err != nil {
@@ -481,21 +481,21 @@ func benchmarkRSAKEM(keySize int) {
 		keygenTime := time.Since(start).Seconds()
 		keygenTimes[i] = keygenTime
 
-		// Obtenir les tailles des clés
+		// Get key sizes
 		privateKeyBytes := x509.MarshalPKCS1PrivateKey(privateKey)
 		publicKeyBytes, err := x509.MarshalPKIXPublicKey(publicKey)
 		if err != nil {
 			log.Fatalf("Error marshaling public key: %v", err)
 		}
 
-		// Générer une clé de session aléatoire (simuler le KEM)
-		sessionKey := make([]byte, 32) // Clé de 256 bits
+		// Generate a random session key (simulate KEM)
+		sessionKey := make([]byte, 32) // 256-bit key
 		_, err = rand.Read(sessionKey)
 		if err != nil {
 			log.Fatalf("Error generating random session key: %v", err)
 		}
 
-		// Chiffrement (encapsulation)
+		// Encryption (encapsulation)
 		start = time.Now()
 		ciphertext, err := rsa.EncryptOAEP(
 			sha256.New(),
@@ -510,7 +510,7 @@ func benchmarkRSAKEM(keySize int) {
 		encryptTime := time.Since(start).Seconds()
 		encryptTimes[i] = encryptTime
 
-		// Déchiffrement (décapsulation)
+		// Decryption (decapsulation)
 		start = time.Now()
 		decryptedKey, err := rsa.DecryptOAEP(
 			sha256.New(),
@@ -525,12 +525,12 @@ func benchmarkRSAKEM(keySize int) {
 		decryptTime := time.Since(start).Seconds()
 		decryptTimes[i] = decryptTime
 
-		// Vérifier que la clé est correctement récupérée
+		// Verify that the key is correctly recovered
 		if !bytes.Equal(decryptedKey, sessionKey) {
 			log.Fatal("RSA KEM decryption failed!")
 		}
 
-		// Récupérer les tailles (une seule fois suffit)
+		// Get sizes (only once is enough)
 		if i == 0 {
 			privateKeySize = len(privateKeyBytes)
 			publicKeySize = len(publicKeyBytes)
@@ -538,7 +538,7 @@ func benchmarkRSAKEM(keySize int) {
 		}
 	}
 
-	// Calculer les moyennes et écarts-types
+	// Calculate averages and standard deviations
 	keygenAvg := average(keygenTimes)
 	keygenStd := stdDev(keygenTimes)
 	encryptAvg := average(encryptTimes)
@@ -546,7 +546,7 @@ func benchmarkRSAKEM(keySize int) {
 	decryptAvg := average(decryptTimes)
 	decryptStd := stdDev(decryptTimes)
 
-	// Stocker les résultats
+	// Store results
 	result := BenchmarkResult{
 		Algorithm:          algorithmName,
 		Type:               "Classical",
@@ -560,12 +560,12 @@ func benchmarkRSAKEM(keySize int) {
 		PublicKeySize:      publicKeySize,
 		PrivateKeySize:     privateKeySize,
 		CiphertextSize:     ciphertextSize,
-		CiphertextOverhead: ciphertextSize - 32, // Taille du ciphertext - taille de la clé de session
+		CiphertextOverhead: ciphertextSize - 32, // Ciphertext size - session key size
 	}
 
 	results = append(results, result)
 
-	// Afficher les résultats
+	// Display results
 	fmt.Printf("  Results for %s:\n", algorithmName)
 	fmt.Printf("    Key Generation: %.6fs ± %.6fs\n", keygenAvg, keygenStd)
 	fmt.Printf("    Encapsulation:  %.6fs ± %.6fs\n", encryptAvg, encryptStd)
@@ -576,12 +576,12 @@ func benchmarkRSAKEM(keySize int) {
 	fmt.Printf("    Overhead:       %d bytes\n", ciphertextSize-32)
 }
 
-// Benchmark RSA PSS pour la signature numérique
+// Benchmark RSA PSS for digital signatures
 func benchmarkRSAPSS(keySize int) {
 	algorithmName := fmt.Sprintf("RSA-PSS-%d", keySize)
 	fmt.Printf("\nBenchmarking %s...\n", algorithmName)
 
-	// Variables pour stocker les temps
+	// Variables to store times
 	keygenTimes := make([]float64, NUM_RUNS)
 	signTimes := make([]float64, NUM_RUNS)
 	verifyTimes := make([]float64, NUM_RUNS)
@@ -592,7 +592,7 @@ func benchmarkRSAPSS(keySize int) {
 	for i := 0; i < NUM_RUNS; i++ {
 		fmt.Printf("  Run %d/%d...\n", i+1, NUM_RUNS)
 
-		// Génération de clé
+		// Key generation
 		start := time.Now()
 		privateKey, err := rsa.GenerateKey(rand.Reader, keySize)
 		if err != nil {
@@ -602,14 +602,14 @@ func benchmarkRSAPSS(keySize int) {
 		keygenTime := time.Since(start).Seconds()
 		keygenTimes[i] = keygenTime
 
-		// Obtenir les tailles des clés
+		// Get key sizes
 		privateKeyBytes := x509.MarshalPKCS1PrivateKey(privateKey)
 		publicKeyBytes, err := x509.MarshalPKIXPublicKey(publicKey)
 		if err != nil {
 			log.Fatalf("Error marshaling public key: %v", err)
 		}
 
-		// Hachage du message
+		// Hash the message
 		hash := sha256.Sum256(msgBytes)
 
 		// Signature
@@ -621,7 +621,7 @@ func benchmarkRSAPSS(keySize int) {
 		signTime := time.Since(start).Seconds()
 		signTimes[i] = signTime
 
-		// Vérification
+		// Verification
 		start = time.Now()
 		err = rsa.VerifyPSS(publicKey, crypto.SHA256, hash[:], signature, nil)
 		if err != nil {
@@ -630,7 +630,7 @@ func benchmarkRSAPSS(keySize int) {
 		verifyTime := time.Since(start).Seconds()
 		verifyTimes[i] = verifyTime
 
-		// Récupérer les tailles (une seule fois suffit)
+		// Get sizes (only once is enough)
 		if i == 0 {
 			privateKeySize = len(privateKeyBytes)
 			publicKeySize = len(publicKeyBytes)
@@ -638,7 +638,7 @@ func benchmarkRSAPSS(keySize int) {
 		}
 	}
 
-	// Calculer les moyennes et écarts-types
+	// Calculate averages and standard deviations
 	keygenAvg := average(keygenTimes)
 	keygenStd := stdDev(keygenTimes)
 	signAvg := average(signTimes)
@@ -646,7 +646,7 @@ func benchmarkRSAPSS(keySize int) {
 	verifyAvg := average(verifyTimes)
 	verifyStd := stdDev(verifyTimes)
 
-	// Stocker les résultats
+	// Store results
 	result := BenchmarkResult{
 		Algorithm:      algorithmName,
 		Type:           "Classical",
@@ -664,7 +664,7 @@ func benchmarkRSAPSS(keySize int) {
 
 	results = append(results, result)
 
-	// Afficher les résultats
+	// Display results
 	fmt.Printf("  Results for %s:\n", algorithmName)
 	fmt.Printf("    Key Generation: %.6fs ± %.6fs\n", keygenAvg, keygenStd)
 	fmt.Printf("    Signing:        %.6fs ± %.6fs\n", signAvg, signStd)
@@ -674,12 +674,12 @@ func benchmarkRSAPSS(keySize int) {
 	fmt.Printf("    Signature:      %d bytes\n", signatureSize)
 }
 
-// Benchmark ECDH pour l'échange de clés
+// Benchmark ECDH for key exchange
 func benchmarkECDH(curve elliptic.Curve, curveName string) {
 	algorithmName := fmt.Sprintf("ECDH-%s", curveName)
 	fmt.Printf("\nBenchmarking %s...\n", algorithmName)
 
-	// Variables pour stocker les temps
+	// Variables to store times
 	keygenTimes := make([]float64, NUM_RUNS)
 	exchangeTimes := make([]float64, NUM_RUNS)
 
@@ -688,7 +688,7 @@ func benchmarkECDH(curve elliptic.Curve, curveName string) {
 	for i := 0; i < NUM_RUNS; i++ {
 		fmt.Printf("  Run %d/%d...\n", i+1, NUM_RUNS)
 
-		// Génération de clé pour Alice
+		// Key generation for Alice
 		start := time.Now()
 		privateKeyAlice, x, y, err := elliptic.GenerateKey(curve, rand.Reader)
 		if err != nil {
@@ -697,7 +697,7 @@ func benchmarkECDH(curve elliptic.Curve, curveName string) {
 		publicKeyAlice := elliptic.Marshal(curve, x, y)
 		keygenTimeAlice := time.Since(start).Seconds()
 
-		// Génération de clé pour Bob
+		// Key generation for Bob
 		start = time.Now()
 		privateKeyBob, x, y, err := elliptic.GenerateKey(curve, rand.Reader)
 		if err != nil {
@@ -706,9 +706,9 @@ func benchmarkECDH(curve elliptic.Curve, curveName string) {
 		publicKeyBob := elliptic.Marshal(curve, x, y)
 		keygenTimeBob := time.Since(start).Seconds()
 
-		keygenTimes[i] = (keygenTimeAlice + keygenTimeBob) / 2 // Moyenne des deux
+		keygenTimes[i] = (keygenTimeAlice + keygenTimeBob) / 2 // Average of both
 
-		// Échange de clé (Alice)
+		// Key exchange (Alice)
 		start = time.Now()
 		x1, y1 := elliptic.Unmarshal(curve, publicKeyBob)
 		if x1 == nil {
@@ -717,7 +717,7 @@ func benchmarkECDH(curve elliptic.Curve, curveName string) {
 		sharedKeyAlice, _ := curve.ScalarMult(x1, y1, privateKeyAlice)
 		exchangeTimeAlice := time.Since(start).Seconds()
 
-		// Échange de clé (Bob)
+		// Key exchange (Bob)
 		start = time.Now()
 		x2, y2 := elliptic.Unmarshal(curve, publicKeyAlice)
 		if x2 == nil {
@@ -726,34 +726,34 @@ func benchmarkECDH(curve elliptic.Curve, curveName string) {
 		sharedKeyBob, _ := curve.ScalarMult(x2, y2, privateKeyBob)
 		exchangeTimeBob := time.Since(start).Seconds()
 
-		exchangeTimes[i] = (exchangeTimeAlice + exchangeTimeBob) / 2 // Moyenne des deux
+		exchangeTimes[i] = (exchangeTimeAlice + exchangeTimeBob) / 2 // Average of both
 
-		// Vérifier que les clés partagées sont identiques
+		// Verify that the shared keys are identical
 		if sharedKeyAlice.Cmp(sharedKeyBob) != 0 {
 			log.Fatal("ECDH key exchange failed! Shared keys don't match")
 		}
 
-		// Récupérer les tailles (une seule fois suffit)
+		// Get sizes (only once is enough)
 		if i == 0 {
 			privateKeySize = len(privateKeyAlice)
 			publicKeySize = len(publicKeyAlice)
 		}
 	}
 
-	// Calculer les moyennes et écarts-types
+	// Calculate averages and standard deviations
 	keygenAvg := average(keygenTimes)
 	keygenStd := stdDev(keygenTimes)
 	exchangeAvg := average(exchangeTimes)
 	exchangeStd := stdDev(exchangeTimes)
 
-	// Stocker les résultats
+	// Store results
 	result := BenchmarkResult{
 		Algorithm:      algorithmName,
 		Type:           "Classical",
 		Subtype:        "KEM",
 		KeyGenAvg:      keygenAvg,
 		KeyGenStd:      keygenStd,
-		EncryptAvg:     exchangeAvg, // Utiliser l'échange comme équivalent au chiffrement
+		EncryptAvg:     exchangeAvg, // Use exchange as equivalent to encryption
 		EncryptStd:     exchangeStd,
 		PublicKeySize:  publicKeySize,
 		PrivateKeySize: privateKeySize,
@@ -761,7 +761,7 @@ func benchmarkECDH(curve elliptic.Curve, curveName string) {
 
 	results = append(results, result)
 
-	// Afficher les résultats
+	// Display results
 	fmt.Printf("  Results for %s:\n", algorithmName)
 	fmt.Printf("    Key Generation: %.6fs ± %.6fs\n", keygenAvg, keygenStd)
 	fmt.Printf("    Key Exchange:   %.6fs ± %.6fs\n", exchangeAvg, exchangeStd)
@@ -769,12 +769,12 @@ func benchmarkECDH(curve elliptic.Curve, curveName string) {
 	fmt.Printf("    Private Key:    %d bytes\n", privateKeySize)
 }
 
-// Benchmark Ed25519 pour la signature numérique
+// Benchmark Ed25519 for digital signatures
 func benchmarkEd25519() {
 	algorithmName := "Ed25519"
 	fmt.Printf("\nBenchmarking %s...\n", algorithmName)
 
-	// Variables pour stocker les temps
+	// Variables to store times
 	keygenTimes := make([]float64, NUM_RUNS)
 	signTimes := make([]float64, NUM_RUNS)
 	verifyTimes := make([]float64, NUM_RUNS)
@@ -785,7 +785,7 @@ func benchmarkEd25519() {
 	for i := 0; i < NUM_RUNS; i++ {
 		fmt.Printf("  Run %d/%d...\n", i+1, NUM_RUNS)
 
-		// Génération de clé
+		// Key generation
 		start := time.Now()
 		publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
 		if err != nil {
@@ -800,7 +800,7 @@ func benchmarkEd25519() {
 		signTime := time.Since(start).Seconds()
 		signTimes[i] = signTime
 
-		// Vérification
+		// Verification
 		start = time.Now()
 		valid := ed25519.Verify(publicKey, msgBytes, signature)
 		if !valid {
@@ -809,7 +809,7 @@ func benchmarkEd25519() {
 		verifyTime := time.Since(start).Seconds()
 		verifyTimes[i] = verifyTime
 
-		// Récupérer les tailles (une seule fois suffit)
+		// Get sizes (only once is enough)
 		if i == 0 {
 			privateKeySize = len(privateKey)
 			publicKeySize = len(publicKey)
@@ -817,7 +817,7 @@ func benchmarkEd25519() {
 		}
 	}
 
-	// Calculer les moyennes et écarts-types
+	// Calculate averages and standard deviations
 	keygenAvg := average(keygenTimes)
 	keygenStd := stdDev(keygenTimes)
 	signAvg := average(signTimes)
@@ -825,7 +825,7 @@ func benchmarkEd25519() {
 	verifyAvg := average(verifyTimes)
 	verifyStd := stdDev(verifyTimes)
 
-	// Stocker les résultats
+	// Store results
 	result := BenchmarkResult{
 		Algorithm:      algorithmName,
 		Type:           "Classical",
@@ -843,7 +843,7 @@ func benchmarkEd25519() {
 
 	results = append(results, result)
 
-	// Afficher les résultats
+	// Display results
 	fmt.Printf("  Results for %s:\n", algorithmName)
 	fmt.Printf("    Key Generation: %.6fs ± %.6fs\n", keygenAvg, keygenStd)
 	fmt.Printf("    Signing:        %.6fs ± %.6fs\n", signAvg, signStd)
