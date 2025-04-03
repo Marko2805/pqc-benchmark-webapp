@@ -29,8 +29,7 @@ os.makedirs(OUTPUT_DIR, exist_ok=True)
 # Results storage
 results = []
 
-def benchmark_kyber512():
-    algorithm_name = "Kyber512"
+def benchmark_kem(algorithm_class, algorithm_name):
     print(f"\nBenchmarking KEM: {algorithm_name}")
     
     # Store times
@@ -43,7 +42,7 @@ def benchmark_kyber512():
         
         # Key generation
         start = timeit.default_timer()
-        kem = MLKEM_512()
+        kem = algorithm_class()
         public_key, secret_key = kem.keygen()
         keygen_time = timeit.default_timer() - start
         keygen_times.append(keygen_time)
@@ -97,145 +96,7 @@ def benchmark_kyber512():
     
     return result
 
-def benchmark_kyber768():
-    algorithm_name = "Kyber768"
-    print(f"\nBenchmarking KEM: {algorithm_name}")
-    
-    # Store times
-    keygen_times = []
-    encap_times = []
-    decap_times = []
-    
-    for i in range(NUM_RUNS):
-        print(f"  Run {i+1}/{NUM_RUNS}...")
-        
-        # Key generation
-        start = timeit.default_timer()
-        kem = MLKEM_768()
-        public_key, secret_key = kem.keygen()
-        keygen_time = timeit.default_timer() - start
-        keygen_times.append(keygen_time)
-        
-        # Encapsulation
-        start = timeit.default_timer()
-        cipher_text, shared_secret = kem.encaps(public_key)
-        encap_time = timeit.default_timer() - start
-        encap_times.append(encap_time)
-        
-        # Decapsulation
-        start = timeit.default_timer()
-        shared_secret_copy = kem.decaps(secret_key, cipher_text)
-        decap_time = timeit.default_timer() - start
-        decap_times.append(decap_time)
-        
-        # Verify correctness
-        assert shared_secret_copy == shared_secret, f"{algorithm_name} decapsulation failed!"
-    
-    # Calculate statistics
-    result = {
-        "algorithm": algorithm_name,
-        "type": "Post-Quantum",
-        "subtype": "KEM",
-        "keygen_avg": statistics.mean(keygen_times),
-        "keygen_std": statistics.stdev(keygen_times) if len(keygen_times) > 1 else 0,
-        "sign_avg": None,
-        "sign_std": None,
-        "verify_avg": None,
-        "verify_std": None,
-        "encrypt_avg": statistics.mean(encap_times),
-        "encrypt_std": statistics.stdev(encap_times) if len(encap_times) > 1 else 0,
-        "decrypt_avg": statistics.mean(decap_times),
-        "decrypt_std": statistics.stdev(decap_times) if len(decap_times) > 1 else 0,
-        "public_key_size": len(public_key),
-        "private_key_size": len(secret_key),
-        "signature_size": None,
-        "ciphertext_size": len(cipher_text)
-    }
-    
-    results.append(result)
-    
-    print(f"  Results for {algorithm_name}:")
-    print(f"    Key Generation: {result['keygen_avg']:.6f}s ± {result['keygen_std']:.6f}s")
-    print(f"    Encapsulation:  {result['encrypt_avg']:.6f}s ± {result['encrypt_std']:.6f}s")
-    print(f"    Decapsulation:  {result['decrypt_avg']:.6f}s ± {result['decrypt_std']:.6f}s")
-    print(f"    Public Key:     {len(public_key)} bytes")
-    print(f"    Private Key:    {len(secret_key)} bytes")
-    print(f"    Ciphertext:     {len(cipher_text)} bytes")
-    print(f"    Shared Secret:  {len(shared_secret)} bytes")
-    
-    return result
-
-def benchmark_kyber1024():
-
-    algorithm_name = "Kyber1024"
-    print(f"\nBenchmarking KEM: {algorithm_name}")
-    
-    # Store times
-    keygen_times = []
-    encap_times = []
-    decap_times = []
-    
-    for i in range(NUM_RUNS):
-        print(f"  Run {i+1}/{NUM_RUNS}...")
-        
-        # Key generation
-        start = timeit.default_timer()
-        kem = MLKEM_1024()
-        public_key, secret_key = kem.keygen()
-        keygen_time = timeit.default_timer() - start
-        keygen_times.append(keygen_time)
-        
-        # Encapsulation
-        start = timeit.default_timer()
-        cipher_text, shared_secret = kem.encaps(public_key)
-        encap_time = timeit.default_timer() - start
-        encap_times.append(encap_time)
-        
-        # Decapsulation
-        start = timeit.default_timer()
-        shared_secret_copy = kem.decaps(secret_key, cipher_text)
-        decap_time = timeit.default_timer() - start
-        decap_times.append(decap_time)
-        
-        # Verify correctness
-        assert shared_secret_copy == shared_secret, f"{algorithm_name} decapsulation failed!"
-    
-    # Calculate statistics
-    result = {
-        "algorithm": algorithm_name,
-        "type": "Post-Quantum",
-        "subtype": "KEM",
-        "keygen_avg": statistics.mean(keygen_times),
-        "keygen_std": statistics.stdev(keygen_times) if len(keygen_times) > 1 else 0,
-        "sign_avg": None,
-        "sign_std": None,
-        "verify_avg": None,
-        "verify_std": None,
-        "encrypt_avg": statistics.mean(encap_times),
-        "encrypt_std": statistics.stdev(encap_times) if len(encap_times) > 1 else 0,
-        "decrypt_avg": statistics.mean(decap_times),
-        "decrypt_std": statistics.stdev(decap_times) if len(decap_times) > 1 else 0,
-        "public_key_size": len(public_key),
-        "private_key_size": len(secret_key),
-        "signature_size": None,
-        "ciphertext_size": len(cipher_text)
-    }
-    
-    results.append(result)
-    
-    print(f"  Results for {algorithm_name}:")
-    print(f"    Key Generation: {result['keygen_avg']:.6f}s ± {result['keygen_std']:.6f}s")
-    print(f"    Encapsulation:  {result['encrypt_avg']:.6f}s ± {result['encrypt_std']:.6f}s")
-    print(f"    Decapsulation:  {result['decrypt_avg']:.6f}s ± {result['decrypt_std']:.6f}s")
-    print(f"    Public Key:     {len(public_key)} bytes")
-    print(f"    Private Key:    {len(secret_key)} bytes")
-    print(f"    Ciphertext:     {len(cipher_text)} bytes")
-    print(f"    Shared Secret:  {len(shared_secret)} bytes")
-    
-    return result
-
-def mldsa_44():
-    algorithm_name = "MLDSA_44"
+def benchmark_dss(algorithm_class, algorithm_name):
     print(f"\nBenchmarking Signature: {algorithm_name}")
     
     # Store times
@@ -248,391 +109,7 @@ def mldsa_44():
         
         # Key generation
         start = timeit.default_timer()
-        dss = MLDSA_44()
-        public_key, secret_key = dss.keygen()
-        keygen_time = timeit.default_timer() - start
-        keygen_times.append(keygen_time)
-        
-        # Signing
-        start = timeit.default_timer()
-        signature = dss.sign(secret_key, MESSAGE)
-        sign_time = timeit.default_timer() - start
-        sign_times.append(sign_time)
-        
-        # Verification
-        start = timeit.default_timer()
-        dss.verify(public_key, MESSAGE, signature)
-        verify_time = timeit.default_timer() - start
-        verify_times.append(verify_time)
-    
-    # Calculate statistics
-    result = {
-        "algorithm": algorithm_name,
-        "type": "Post-Quantum",
-        "subtype": "Signature",
-        "keygen_avg": statistics.mean(keygen_times),
-        "keygen_std": statistics.stdev(keygen_times) if len(keygen_times) > 1 else 0,
-        "sign_avg": statistics.mean(sign_times),
-        "sign_std": statistics.stdev(sign_times) if len(sign_times) > 1 else 0,
-        "verify_avg": statistics.mean(verify_times),
-        "verify_std": statistics.stdev(verify_times) if len(verify_times) > 1 else 0,
-        "encrypt_avg": None,
-        "encrypt_std": None,
-        "decrypt_avg": None,
-        "decrypt_std": None,
-        "public_key_size": len(public_key),
-        "private_key_size": len(secret_key),
-        "signature_size": len(signature),
-        "ciphertext_size": None
-    }
-    
-    results.append(result)
-    
-    print(f"  Results for {algorithm_name}:")
-    print(f"    Key Generation: {result['keygen_avg']:.6f}s ± {result['keygen_std']:.6f}s")
-    print(f"    Signing:        {result['sign_avg']:.6f}s ± {result['sign_std']:.6f}s")
-    print(f"    Verification:   {result['verify_avg']:.6f}s ± {result['verify_std']:.6f}s")
-    print(f"    Public Key:     {len(public_key)} bytes")
-    print(f"    Private Key:    {len(secret_key)} bytes")
-    print(f"    Signature:      {len(signature)} bytes")
-    
-    return result
-
-def mldsa_65():
-    algorithm_name = "MLDSA_65"
-    print(f"\nBenchmarking Signature: {algorithm_name}")
-    
-    # Store times
-    keygen_times = []
-    sign_times = []
-    verify_times = []
-    
-    for i in range(NUM_RUNS):
-        print(f"  Run {i+1}/{NUM_RUNS}...")
-        
-        # Key generation
-        start = timeit.default_timer()
-        dss = MLDSA_65()
-        public_key, secret_key = dss.keygen()
-        keygen_time = timeit.default_timer() - start
-        keygen_times.append(keygen_time)
-        
-        # Signing
-        start = timeit.default_timer()
-        signature = dss.sign(secret_key, MESSAGE)
-        sign_time = timeit.default_timer() - start
-        sign_times.append(sign_time)
-        
-        # Verification
-        start = timeit.default_timer()
-        dss.verify(public_key, MESSAGE, signature)
-        verify_time = timeit.default_timer() - start
-        verify_times.append(verify_time)
-    
-    # Calculate statistics
-    result = {
-        "algorithm": algorithm_name,
-        "type": "Post-Quantum",
-        "subtype": "Signature",
-        "keygen_avg": statistics.mean(keygen_times),
-        "keygen_std": statistics.stdev(keygen_times) if len(keygen_times) > 1 else 0,
-        "sign_avg": statistics.mean(sign_times),
-        "sign_std": statistics.stdev(sign_times) if len(sign_times) > 1 else 0,
-        "verify_avg": statistics.mean(verify_times),
-        "verify_std": statistics.stdev(verify_times) if len(verify_times) > 1 else 0,
-        "encrypt_avg": None,
-        "encrypt_std": None,
-        "decrypt_avg": None,
-        "decrypt_std": None,
-        "public_key_size": len(public_key),
-        "private_key_size": len(secret_key),
-        "signature_size": len(signature),
-        "ciphertext_size": None
-    }
-    
-    results.append(result)
-    
-    print(f"  Results for {algorithm_name}:")
-    print(f"    Key Generation: {result['keygen_avg']:.6f}s ± {result['keygen_std']:.6f}s")
-    print(f"    Signing:        {result['sign_avg']:.6f}s ± {result['sign_std']:.6f}s")
-    print(f"    Verification:   {result['verify_avg']:.6f}s ± {result['verify_std']:.6f}s")
-    print(f"    Public Key:     {len(public_key)} bytes")
-    print(f"    Private Key:    {len(secret_key)} bytes")
-    print(f"    Signature:      {len(signature)} bytes")
-    
-    return result
-
-def mldsa_87():
-    algorithm_name = "MLDSA_87"
-    print(f"\nBenchmarking Signature: {algorithm_name}")
-    
-    # Store times
-    keygen_times = []
-    sign_times = []
-    verify_times = []
-    
-    for i in range(NUM_RUNS):
-        print(f"  Run {i+1}/{NUM_RUNS}...")
-        
-        # Key generation
-        start = timeit.default_timer()
-        dss = MLDSA_87()
-        public_key, secret_key = dss.keygen()
-        keygen_time = timeit.default_timer() - start
-        keygen_times.append(keygen_time)
-        
-        # Signing
-        start = timeit.default_timer()
-        signature = dss.sign(secret_key, MESSAGE)
-        sign_time = timeit.default_timer() - start
-        sign_times.append(sign_time)
-        
-        # Verification
-        start = timeit.default_timer()
-        dss.verify(public_key, MESSAGE, signature)
-        verify_time = timeit.default_timer() - start
-        verify_times.append(verify_time)
-    
-    # Calculate statistics
-    result = {
-        "algorithm": algorithm_name,
-        "type": "Post-Quantum",
-        "subtype": "Signature",
-        "keygen_avg": statistics.mean(keygen_times),
-        "keygen_std": statistics.stdev(keygen_times) if len(keygen_times) > 1 else 0,
-        "sign_avg": statistics.mean(sign_times),
-        "sign_std": statistics.stdev(sign_times) if len(sign_times) > 1 else 0,
-        "verify_avg": statistics.mean(verify_times),
-        "verify_std": statistics.stdev(verify_times) if len(verify_times) > 1 else 0,
-        "encrypt_avg": None,
-        "encrypt_std": None,
-        "decrypt_avg": None,
-        "decrypt_std": None,
-        "public_key_size": len(public_key),
-        "private_key_size": len(secret_key),
-        "signature_size": len(signature),
-        "ciphertext_size": None
-    }
-    
-    results.append(result)
-    
-    print(f"  Results for {algorithm_name}:")
-    print(f"    Key Generation: {result['keygen_avg']:.6f}s ± {result['keygen_std']:.6f}s")
-    print(f"    Signing:        {result['sign_avg']:.6f}s ± {result['sign_std']:.6f}s")
-    print(f"    Verification:   {result['verify_avg']:.6f}s ± {result['verify_std']:.6f}s")
-    print(f"    Public Key:     {len(public_key)} bytes")
-    print(f"    Private Key:    {len(secret_key)} bytes")
-    print(f"    Signature:      {len(signature)} bytes")
-    
-    return result
-
-def benchmark_falcon512():
-    algorithm_name = "Falcon-512"
-    print(f"\nBenchmarking Signature: {algorithm_name}")
-    
-    # Store times
-    keygen_times = []
-    sign_times = []
-    verify_times = []
-    
-    for i in range(NUM_RUNS):
-        print(f"  Run {i+1}/{NUM_RUNS}...")
-        
-        # Key generation
-        start = timeit.default_timer()
-        dss = FALCON_512()
-        public_key, secret_key = dss.keygen()
-        keygen_time = timeit.default_timer() - start
-        keygen_times.append(keygen_time)
-        
-        # Signing
-        start = timeit.default_timer()
-        signature = dss.sign(secret_key, MESSAGE)
-        sign_time = timeit.default_timer() - start
-        sign_times.append(sign_time)
-        
-        # Verification
-        start = timeit.default_timer()
-        dss.verify(public_key, MESSAGE, signature)
-        verify_time = timeit.default_timer() - start
-        verify_times.append(verify_time)
-    
-    # Calculate statistics
-    result = {
-        "algorithm": algorithm_name,
-        "type": "Post-Quantum",
-        "subtype": "Signature",
-        "keygen_avg": statistics.mean(keygen_times),
-        "keygen_std": statistics.stdev(keygen_times) if len(keygen_times) > 1 else 0,
-        "sign_avg": statistics.mean(sign_times),
-        "sign_std": statistics.stdev(sign_times) if len(sign_times) > 1 else 0,
-        "verify_avg": statistics.mean(verify_times),
-        "verify_std": statistics.stdev(verify_times) if len(verify_times) > 1 else 0,
-        "encrypt_avg": None,
-        "encrypt_std": None,
-        "decrypt_avg": None,
-        "decrypt_std": None,
-        "public_key_size": len(public_key),
-        "private_key_size": len(secret_key),
-        "signature_size": len(signature),
-        "ciphertext_size": None
-    }
-    
-    results.append(result)
-    
-    print(f"  Results for {algorithm_name}:")
-    print(f"    Key Generation: {result['keygen_avg']:.6f}s ± {result['keygen_std']:.6f}s")
-    print(f"    Signing:        {result['sign_avg']:.6f}s ± {result['sign_std']:.6f}s")
-    print(f"    Verification:   {result['verify_avg']:.6f}s ± {result['verify_std']:.6f}s")
-    print(f"    Public Key:     {len(public_key)} bytes")
-    print(f"    Private Key:    {len(secret_key)} bytes")
-    print(f"    Signature:      {len(signature)} bytes")
-    
-    return result
-
-def benchmark_falcon1024():
-    algorithm_name = "Falcon-1024"
-    print(f"\nBenchmarking Signature: {algorithm_name}")
-    
-    # Store times
-    keygen_times = []
-    sign_times = []
-    verify_times = []
-    
-    for i in range(NUM_RUNS):
-        print(f"  Run {i+1}/{NUM_RUNS}...")
-        
-        # Key generation
-        start = timeit.default_timer()
-        dss = FALCON_1024()
-        public_key, secret_key = dss.keygen()
-        keygen_time = timeit.default_timer() - start
-        keygen_times.append(keygen_time)
-        
-        # Signing
-        start = timeit.default_timer()
-        signature = dss.sign(secret_key, MESSAGE)
-        sign_time = timeit.default_timer() - start
-        sign_times.append(sign_time)
-        
-        # Verification
-        start = timeit.default_timer()
-        dss.verify(public_key, MESSAGE, signature)
-        verify_time = timeit.default_timer() - start
-        verify_times.append(verify_time)
-    
-    # Calculate statistics
-    result = {
-        "algorithm": algorithm_name,
-        "type": "Post-Quantum",
-        "subtype": "Signature",
-        "keygen_avg": statistics.mean(keygen_times),
-        "keygen_std": statistics.stdev(keygen_times) if len(keygen_times) > 1 else 0,
-        "sign_avg": statistics.mean(sign_times),
-        "sign_std": statistics.stdev(sign_times) if len(sign_times) > 1 else 0,
-        "verify_avg": statistics.mean(verify_times),
-        "verify_std": statistics.stdev(verify_times) if len(verify_times) > 1 else 0,
-        "encrypt_avg": None,
-        "encrypt_std": None,
-        "decrypt_avg": None,
-        "decrypt_std": None,
-        "public_key_size": len(public_key),
-        "private_key_size": len(secret_key),
-        "signature_size": len(signature),
-        "ciphertext_size": None
-    }
-    
-    results.append(result)
-    
-    print(f"  Results for {algorithm_name}:")
-    print(f"    Key Generation: {result['keygen_avg']:.6f}s ± {result['keygen_std']:.6f}s")
-    print(f"    Signing:        {result['sign_avg']:.6f}s ± {result['sign_std']:.6f}s")
-    print(f"    Verification:   {result['verify_avg']:.6f}s ± {result['verify_std']:.6f}s")
-    print(f"    Public Key:     {len(public_key)} bytes")
-    print(f"    Private Key:    {len(secret_key)} bytes")
-    print(f"    Signature:      {len(signature)} bytes")
-    
-    return result
-
-def benchmark_fast_sphincs():
-    algorithm_name = "FAST SPHINCS"
-    print(f"\nBenchmarking Signature: {algorithm_name}")
-    
-    # Store times
-    keygen_times = []
-    sign_times = []
-    verify_times = []
-    
-    for i in range(NUM_RUNS):
-        print(f"  Run {i+1}/{NUM_RUNS}...")
-        
-        # Key generation
-        start = timeit.default_timer()
-        dss = FAST_SPHINCS()
-        public_key, secret_key = dss.keygen()
-        keygen_time = timeit.default_timer() - start
-        keygen_times.append(keygen_time)
-        
-        # Signing
-        start = timeit.default_timer()
-        signature = dss.sign(secret_key, MESSAGE)
-        sign_time = timeit.default_timer() - start
-        sign_times.append(sign_time)
-        
-        # Verification
-        start = timeit.default_timer()
-        dss.verify(public_key, MESSAGE, signature)
-        verify_time = timeit.default_timer() - start
-        verify_times.append(verify_time)
-    
-    # Calculate statistics
-    result = {
-        "algorithm": algorithm_name,
-        "type": "Post-Quantum",
-        "subtype": "Signature",
-        "keygen_avg": statistics.mean(keygen_times),
-        "keygen_std": statistics.stdev(keygen_times) if len(keygen_times) > 1 else 0,
-        "sign_avg": statistics.mean(sign_times),
-        "sign_std": statistics.stdev(sign_times) if len(sign_times) > 1 else 0,
-        "verify_avg": statistics.mean(verify_times),
-        "verify_std": statistics.stdev(verify_times) if len(verify_times) > 1 else 0,
-        "encrypt_avg": None,
-        "encrypt_std": None,
-        "decrypt_avg": None,
-        "decrypt_std": None,
-        "public_key_size": len(public_key),
-        "private_key_size": len(secret_key),
-        "signature_size": len(signature),
-        "ciphertext_size": None
-    }
-    
-    results.append(result)
-    
-    print(f"  Results for {algorithm_name}:")
-    print(f"    Key Generation: {result['keygen_avg']:.6f}s ± {result['keygen_std']:.6f}s")
-    print(f"    Signing:        {result['sign_avg']:.6f}s ± {result['sign_std']:.6f}s")
-    print(f"    Verification:   {result['verify_avg']:.6f}s ± {result['verify_std']:.6f}s")
-    print(f"    Public Key:     {len(public_key)} bytes")
-    print(f"    Private Key:    {len(secret_key)} bytes")
-    print(f"    Signature:      {len(signature)} bytes")
-    
-    return result
-
-def benchmark_small_sphincs():
-    algorithm_name = "SMALL SPHINCS"
-    print(f"\nBenchmarking Signature: {algorithm_name}")
-    
-    # Store times
-    keygen_times = []
-    sign_times = []
-    verify_times = []
-    
-    for i in range(NUM_RUNS):
-        print(f"  Run {i+1}/{NUM_RUNS}...")
-        
-        # Key generation
-        start = timeit.default_timer()
-        dss = SMALL_SPHINCS()
+        dss = algorithm_class()
         public_key, secret_key = dss.keygen()
         keygen_time = timeit.default_timer() - start
         keygen_times.append(keygen_time)
@@ -690,59 +167,38 @@ def run_benchmarks():
     # Print benchmark header
     print(f"Number of runs per algorithm: {NUM_RUNS}")
     
+    # Define algorithms to benchmark
+    kem_algorithms = [
+        (MLKEM_512, "Kyber512"),
+        (MLKEM_768, "Kyber768"),
+        (MLKEM_1024, "Kyber1024")
+    ]
+    
+    dss_algorithms = [
+        (MLDSA_44, "MLDSA_44"),
+        (MLDSA_65, "MLDSA_65"),
+        (MLDSA_87, "MLDSA_87"),
+        (FALCON_512, "Falcon-512"),
+        (FALCON_1024, "Falcon-1024"),
+        (FAST_SPHINCS, "FAST SPHINCS"),
+        (SMALL_SPHINCS, "SMALL SPHINCS")
+    ]
+    
     # Key Encapsulation Mechanisms
     print("\n=== Key Encapsulation Mechanisms (KEM) ===")
-    try:
-        benchmark_kyber512()
-    except Exception as e:
-        print(f"Error benchmarking Kyber512: {e}")
-    
-    try:
-        benchmark_kyber768()
-    except Exception as e:
-        print(f"Error benchmarking Kyber768: {e}")
-    
-    try:
-        benchmark_kyber1024()
-    except Exception as e:
-        print(f"Error benchmarking Kyber1024: {e}")
+    for algo_class, algo_name in kem_algorithms:
+        try:
+            benchmark_kem(algo_class, algo_name)
+        except Exception as e:
+            print(f"Error benchmarking {algo_name}: {e}")
     
     # Digital Signature Schemes
     print("\n=== Digital Signature Schemes ===")
-    try:
-        mldsa_44()
-    except Exception as e:
-        print(f"Error benchmarking MLDSA_44: {e}")
-    
-    try:
-        mldsa_65()
-    except Exception as e:
-        print(f"Error benchmarking MLDSA_65: {e}")
-    
-    try:
-        mldsa_87()
-    except Exception as e:
-        print(f"Error benchmarking MLDSA_87: {e}")
-    
-    try:
-        benchmark_falcon512()
-    except Exception as e:
-        print(f"Error benchmarking Falcon-512: {e}")
-    
-    try:
-        benchmark_falcon1024()
-    except Exception as e:
-        print(f"Error benchmarking Falcon-1024: {e}")
-    
-    try:
-        benchmark_fast_sphincs()
-    except Exception as e:
-        print(f"Error benchmarking FAST SPHINCS: {e}")
-    
-    try:
-        benchmark_small_sphincs()
-    except Exception as e:
-        print(f"Error benchmarking SMALL SPHINCS: {e}")
+    for algo_class, algo_name in dss_algorithms:
+        try:
+            benchmark_dss(algo_class, algo_name)
+        except Exception as e:
+            print(f"Error benchmarking {algo_name}: {e}")
     
     # Export results if any benchmarks were successful
     if results:
