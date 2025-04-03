@@ -2,7 +2,6 @@ import timeit
 import statistics
 import csv
 import os
-import platform
 import matplotlib.pyplot as plt
 import numpy as np
 from datetime import datetime
