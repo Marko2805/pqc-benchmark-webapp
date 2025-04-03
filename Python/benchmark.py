@@ -2,7 +2,6 @@ import timeit
 import statistics
 import csv
 import os
-import platform
 import matplotlib.pyplot as plt
 import numpy as np
 from datetime import datetime
@@ -117,8 +116,7 @@ def benchmark_rsa_kem(key_size=2048):
         "public_key_size": len(public_bytes),
         "private_key_size": len(private_bytes),
         "signature_size": None,
-        "ciphertext_size": len(ciphertext),
-        "ciphertext_overhead": len(ciphertext) - len(session_key)
+        "ciphertext_size": len(ciphertext)
     }
     
     results.append(result)
@@ -130,7 +128,6 @@ def benchmark_rsa_kem(key_size=2048):
     print(f"    Public Key:     {len(public_bytes)} bytes")
     print(f"    Private Key:    {len(private_bytes)} bytes")
     print(f"    Ciphertext:     {len(ciphertext)} bytes")
-    print(f"    Overhead:       {len(ciphertext) - len(session_key)} bytes")
     
     return result
 
@@ -215,8 +212,7 @@ def benchmark_rsa_pss(key_size=2048):
         "public_key_size": len(public_bytes),
         "private_key_size": len(private_bytes),
         "signature_size": len(signature) if 'signature' in locals() else None,
-        "ciphertext_size": None,
-        "ciphertext_overhead": None
+        "ciphertext_size": None
     }
     
     results.append(result)
@@ -306,8 +302,7 @@ def benchmark_ecdh(curve=ec.SECP256R1):
         "public_key_size": len(public_bytes),
         "private_key_size": len(private_bytes),
         "signature_size": None,
-        "ciphertext_size": None,
-        "ciphertext_overhead": None
+        "ciphertext_size": None
     }
     
     results.append(result)
@@ -384,8 +379,7 @@ def benchmark_ed25519():
         "public_key_size": len(public_bytes),
         "private_key_size": len(private_bytes),
         "signature_size": len(signature) if 'signature' in locals() else None,
-        "ciphertext_size": None,
-        "ciphertext_overhead": None
+        "ciphertext_size": None
     }
     
     results.append(result)
@@ -454,8 +448,7 @@ def benchmark_pq_kem(kem_name):
         "public_key_size": len(public_key),
         "private_key_size": len(secret_key),
         "signature_size": None,
-        "ciphertext_size": len(ciphertext),
-        "ciphertext_overhead": None
+        "ciphertext_size": len(ciphertext)
     }
     
     results.append(result)
@@ -525,8 +518,7 @@ def benchmark_pq_sig(sig_name):
         "public_key_size": len(public_key),
         "private_key_size": len(secret_key),
         "signature_size": len(signature),
-        "ciphertext_size": None,
-        "ciphertext_overhead": None
+        "ciphertext_size": None
     }
     
     results.append(result)
@@ -555,7 +547,7 @@ def export_results():
         "encrypt_avg", "encrypt_std", 
         "decrypt_avg", "decrypt_std",
         "public_key_size", "private_key_size", 
-        "signature_size", "ciphertext_size", "ciphertext_overhead"
+        "signature_size", "ciphertext_size"
     ]
     
     with open(filename, 'w', newline='') as csvfile:
@@ -567,18 +559,9 @@ def export_results():
     print(f"\nResults exported to {filename}")
     
     # Generate charts
-    generate_charts(timestamp)
+    generate_charts(timestamp) # Comment/remove this line to skip the chart generation
     
 def generate_charts(timestamp):
-    # Prepare data
-    classical_results = [r for r in results if r["type"] == "Classical"]
-    pq_results = [r for r in results if r["type"] == "Post-Quantum"]
-    
-    # Separate signature and KEM/encryption algorithms
-    classical_sigs = [r for r in classical_results if r["subtype"] == "Signature"]
-    classical_kems = [r for r in classical_results if r["subtype"] == "KEM"]
-    pq_sigs = [r for r in pq_results if r["subtype"] == "Signature"]
-    pq_kems = [r for r in pq_results if r["subtype"] == "KEM"]
     
     # 1. Key Generation Time Comparison
     plot_bar_chart(
@@ -709,9 +692,7 @@ def plot_bar_chart(labels, values, errors, categories, ylabel, filename, title, 
     print(f"Chart saved as {os.path.join(OUTPUT_DIR, filename)}")
 
 def run_benchmarks():
-    print(f"Starting Cryptographic Algorithm Benchmarks")
     print(f"Number of runs per algorithm: {NUM_RUNS}")
-    print(f"System information: {platform.system()} {platform.release()} ({platform.machine()})")
     
     # Classical algorithms
     if HAS_CRYPTOGRAPHY:
