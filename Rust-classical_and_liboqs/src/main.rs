@@ -41,8 +41,7 @@ struct BenchmarkResult {
     public_key_size: Option<usize>,
     private_key_size: Option<usize>,
     signature_size: Option<usize>,
-    ciphertext_size: Option<usize>,
-    ciphertext_overhead: Option<usize>,
+    ciphertext_size: Option<usize>
 }
 
 // Helper for error handling
@@ -149,8 +148,7 @@ fn benchmark_rsa_kem(key_size: usize) -> Result<BenchmarkResult, Box<dyn Error>>
         public_key_size: Some(public_key_size),
         private_key_size: Some(private_key_size),
         signature_size: None,
-        ciphertext_size: Some(ciphertext_size),
-        ciphertext_overhead: Some(ciphertext_size - 32), // 32 bytes session key
+        ciphertext_size: Some(ciphertext_size)
     };
     
     println!("  Results for {}:", algorithm_name);
@@ -159,8 +157,7 @@ fn benchmark_rsa_kem(key_size: usize) -> Result<BenchmarkResult, Box<dyn Error>>
     println!("    Decapsulation:  {:.6}s ± {:.6}s", decrypt_avg, decrypt_std);
     println!("    Public Key:     {} bytes", public_key_size);
     println!("    Private Key:    {} bytes", private_key_size);
-    println!("    Ciphertext:     {} bytes", ciphertext_size);
-    println!("    Overhead:       {} bytes", ciphertext_size - 32);
+    println!("    Ciphertext:     {} bytes", ciphertext_size)
     
     Ok(result)
 }
@@ -191,10 +188,533 @@ fn export_results(results: &[BenchmarkResult]) -> Result<String, Box<dyn Error>>
     Ok(filename)
 }
 
+// Benchmark RSA PSS (Signature)
+fn benchmark_rsa_pss(key_size: usize) -> Result<BenchmarkResult, Box<dyn Error>> {
+    let algorithm_name = format!("RSA-PSS-{}", key_size);
+    println!("\nBenchmarking {}...", algorithm_name);
+    
+    let mut keygen_times = Vec::with_capacity(NUM_RUNS);
+    let mut sign_times = Vec::with_capacity(NUM_RUNS);
+    let mut verify_times = Vec::with_capacity(NUM_RUNS);
+    
+    let mut public_key_size = 0;
+    let mut private_key_size = 0;
+    let mut signature_size = 0;
+    
+    for i in 0..NUM_RUNS {
+        println!("  Run {}/{}...", i+1, NUM_RUNS);
+        
+        // Key generation
+        let start = Instant::now();
+        let private_key = RsaPrivateKey::new(&mut OsRng, key_size)?;
+        let public_key = RsaPublicKey::from(&private_key);
+        keygen_times.push(start.elapsed());
+        
+        // Get key sizes
+        let private_der = private_key.to_pkcs8_der()?;
+        let public_der = public_key.to_public_key_der()?;
+        private_key_size = private_der.as_bytes().len();
+        public_key_size = public_der.as_bytes().len();
+        
+        // Create signing and verifying keys using the PSS module
+        let signing_key = BlindedSigningKey::<Sha256>::new(private_key);
+        let verifying_key = signing_key.verifying_key();
+        
+        // Sign the message
+        let start = Instant::now();
+        let signature = signing_key.sign_with_rng(&mut OsRng, MESSAGE);
+        sign_times.push(start.elapsed());
+        
+        signature_size = signature.to_bytes().len();
+        
+        // Verify the signature using the aliased Verifier trait
+        let start = Instant::now();
+        verifying_key.verify(MESSAGE, &signature)?;
+        verify_times.push(start.elapsed());
+    }
+    
+    // Calculate statistics
+    let keygen_avg = mean_duration(&keygen_times);
+    let keygen_std = std_dev_duration(&keygen_times, keygen_avg);
+    let sign_avg = mean_duration(&sign_times);
+    let sign_std = std_dev_duration(&sign_times, sign_avg);
+    let verify_avg = mean_duration(&verify_times);
+    let verify_std = std_dev_duration(&verify_times, verify_avg);
+    
+    let result = BenchmarkResult {
+        algorithm: algorithm_name.clone(),
+        algorithm_type: "Classical".to_string(),
+        subtype: "Signature".to_string(),
+        keygen_avg: Some(keygen_avg),
+        keygen_std: Some(keygen_std),
+        sign_avg: Some(sign_avg),
+        sign_std: Some(sign_std),
+        verify_avg: Some(verify_avg),
+        verify_std: Some(verify_std),
+        encrypt_avg: None,
+        encrypt_std: None,
+        decrypt_avg: None,
+        decrypt_std: None,
+        public_key_size: Some(public_key_size),
+        private_key_size: Some(private_key_size),
+        signature_size: Some(signature_size),
+        ciphertext_size: None
+    };
+    
+    println!("  Results for {}:", algorithm_name);
+    println!("    Key Generation: {:.6}s ± {:.6}s", keygen_avg, keygen_std);
+    println!("    Signing:        {:.6}s ± {:.6}s", sign_avg, sign_std);
+    println!("    Verification:   {:.6}s ± {:.6}s", verify_avg, verify_std);
+    println!("    Public Key:     {} bytes", public_key_size);
+    println!("    Private Key:    {} bytes", private_key_size);
+    println!("    Signature:      {} bytes", signature_size);
+    
+    Ok(result)
+}
+
+// Benchmark ECDH P-256
+fn benchmark_ecdh_p256() -> Result<BenchmarkResult, Box<dyn Error>> {
+    let algorithm_name = "ECDH-P256";
+    println!("\nBenchmarking {}...", algorithm_name);
+    
+    let mut keygen_times = Vec::with_capacity(NUM_RUNS);
+    let mut exchange_times = Vec::with_capacity(NUM_RUNS);
+    
+    // For key size calculation
+    let secret_alice = P256EphemeralSecret::random(&mut OsRng);
+    let public_alice = secret_alice.public_key();
+    let public_key_size = public_alice.to_sec1_bytes().len();
+    let private_key_size = 32; // P-256 private key is 32 bytes
+    
+    for i in 0..NUM_RUNS {
+        println!("  Run {}/{}...", i+1, NUM_RUNS);
+        
+        // Key generation for Alice
+        let start = Instant::now();
+        let secret_alice = P256EphemeralSecret::random(&mut OsRng);
+        let public_alice = secret_alice.public_key();
+        let keygen_time_alice = start.elapsed();
+        
+        // Key generation for Bob
+        let start = Instant::now();
+        let secret_bob = P256EphemeralSecret::random(&mut OsRng);
+        let public_bob = secret_bob.public_key();
+        let keygen_time_bob = start.elapsed();
+        
+        // Average of both keygen times
+        keygen_times.push((keygen_time_alice + keygen_time_bob) / 2);
+        
+        // Key exchange (Alice)
+        let start = Instant::now();
+        let shared_alice = secret_alice.diffie_hellman(&public_bob);
+        let exchange_time_alice = start.elapsed();
+        
+        // Key exchange (Bob)
+        let start = Instant::now();
+        let shared_bob = secret_bob.diffie_hellman(&public_alice);
+        let exchange_time_bob = start.elapsed();
+        
+        // Average of both exchange times
+        exchange_times.push((exchange_time_alice + exchange_time_bob) / 2);
+        
+        // Verify the shared keys match
+        assert_eq!(shared_alice.raw_secret_bytes(), shared_bob.raw_secret_bytes(), "ECDH key exchange failed!");
+    }
+    
+    // Calculate statistics
+    let keygen_avg = mean_duration(&keygen_times);
+    let keygen_std = std_dev_duration(&keygen_times, keygen_avg);
+    let exchange_avg = mean_duration(&exchange_times);
+    let exchange_std = std_dev_duration(&exchange_times, exchange_avg);
+    
+    let result = BenchmarkResult {
+        algorithm: algorithm_name.to_string(),
+        algorithm_type: "Classical".to_string(),
+        subtype: "KEM".to_string(),
+        keygen_avg: Some(keygen_avg),
+        keygen_std: Some(keygen_std),
+        sign_avg: None,
+        sign_std: None,
+        verify_avg: None,
+        verify_std: None,
+        encrypt_avg: Some(exchange_avg), // Using exchange as encrypt equivalent
+        encrypt_std: Some(exchange_std),
+        decrypt_avg: None, // No separate decrypt step in key exchange
+        decrypt_std: None,
+        public_key_size: Some(public_key_size),
+        private_key_size: Some(private_key_size),
+        signature_size: None,
+        ciphertext_size: None
+    };
+    
+    println!("  Results for {}:", algorithm_name);
+    println!("    Key Generation: {:.6}s ± {:.6}s", keygen_avg, keygen_std);
+    println!("    Key Exchange:   {:.6}s ± {:.6}s", exchange_avg, exchange_std);
+    println!("    Public Key:     {} bytes", public_key_size);
+    println!("    Private Key:    {} bytes", private_key_size);
+    println!("    Shared Secret:  32 bytes");
+    
+    Ok(result)
+}
+
+// Benchmark ECDH P-384
+fn benchmark_ecdh_p384() -> Result<BenchmarkResult, Box<dyn Error>> {
+    let algorithm_name = "ECDH-P384";
+    println!("\nBenchmarking {}...", algorithm_name);
+    
+    let mut keygen_times = Vec::with_capacity(NUM_RUNS);
+    let mut exchange_times = Vec::with_capacity(NUM_RUNS);
+    
+    // For key size calculation
+    let secret_alice = P384EphemeralSecret::random(&mut OsRng);
+    let public_alice = secret_alice.public_key();
+    let public_key_size = public_alice.to_sec1_bytes().len();
+    let private_key_size = 48; // P-384 private key is 48 bytes
+    
+    for i in 0..NUM_RUNS {
+        println!("  Run {}/{}...", i+1, NUM_RUNS);
+        
+        // Key generation for Alice
+        let start = Instant::now();
+        let secret_alice = P384EphemeralSecret::random(&mut OsRng);
+        let public_alice = secret_alice.public_key();
+        let keygen_time_alice = start.elapsed();
+        
+        // Key generation for Bob
+        let start = Instant::now();
+        let secret_bob = P384EphemeralSecret::random(&mut OsRng);
+        let public_bob = secret_bob.public_key();
+        let keygen_time_bob = start.elapsed();
+        
+        // Average of both keygen times
+        keygen_times.push((keygen_time_alice + keygen_time_bob) / 2);
+        
+        // Key exchange (Alice)
+        let start = Instant::now();
+        let shared_alice = secret_alice.diffie_hellman(&public_bob);
+        let exchange_time_alice = start.elapsed();
+        
+        // Key exchange (Bob)
+        let start = Instant::now();
+        let shared_bob = secret_bob.diffie_hellman(&public_alice);
+        let exchange_time_bob = start.elapsed();
+        
+        // Average of both exchange times
+        exchange_times.push((exchange_time_alice + exchange_time_bob) / 2);
+        
+        // Verify the shared keys match
+        assert_eq!(shared_alice.raw_secret_bytes(), shared_bob.raw_secret_bytes(), "ECDH key exchange failed!");
+    }
+    
+    // Calculate statistics
+    let keygen_avg = mean_duration(&keygen_times);
+    let keygen_std = std_dev_duration(&keygen_times, keygen_avg);
+    let exchange_avg = mean_duration(&exchange_times);
+    let exchange_std = std_dev_duration(&exchange_times, exchange_avg);
+    
+    let result = BenchmarkResult {
+        algorithm: algorithm_name.to_string(),
+        algorithm_type: "Classical".to_string(),
+        subtype: "KEM".to_string(),
+        keygen_avg: Some(keygen_avg),
+        keygen_std: Some(keygen_std),
+        sign_avg: None,
+        sign_std: None,
+        verify_avg: None,
+        verify_std: None,
+        encrypt_avg: Some(exchange_avg), // Using exchange as encrypt equivalent
+        encrypt_std: Some(exchange_std),
+        decrypt_avg: None, // No separate decrypt step in key exchange
+        decrypt_std: None,
+        public_key_size: Some(public_key_size),
+        private_key_size: Some(private_key_size),
+        signature_size: None,
+        ciphertext_size: None
+    };
+    
+    println!("  Results for {}:", algorithm_name);
+    println!("    Key Generation: {:.6}s ± {:.6}s", keygen_avg, keygen_std);
+    println!("    Key Exchange:   {:.6}s ± {:.6}s", exchange_avg, exchange_std);
+    println!("    Public Key:     {} bytes", public_key_size);
+    println!("    Private Key:    {} bytes", private_key_size);
+    println!("    Shared Secret:  48 bytes");
+    
+    Ok(result)
+}
+
+// Benchmark Ed25519 Signatures
+fn benchmark_ed25519() -> Result<BenchmarkResult, Box<dyn Error>> {
+    let algorithm_name = "Ed25519";
+    println!("\nBenchmarking {}...", algorithm_name);
+    
+    let mut keygen_times = Vec::with_capacity(NUM_RUNS);
+    let mut sign_times = Vec::with_capacity(NUM_RUNS);
+    let mut verify_times = Vec::with_capacity(NUM_RUNS);
+    
+    let mut signature_size = 0;
+    
+    // Key sizes are fixed for Ed25519
+    let public_key_size = 32; // 32 bytes for Ed25519 public key
+    let private_key_size = 32; // 32 bytes for Ed25519 private key
+    
+    for i in 0..NUM_RUNS {
+        println!("  Run {}/{}...", i+1, NUM_RUNS);
+        
+        // Key generation
+        let start = Instant::now();
+        let secret_bytes = rand::random::<[u8; 32]>();
+        let signing_key = Ed25519SigningKey::from_bytes(&secret_bytes);
+        let verifying_key = Ed25519VerifyingKey::from(&signing_key);
+        keygen_times.push(start.elapsed());
+        
+        // Signing
+        let start = Instant::now();
+        let signature = signing_key.sign(MESSAGE);
+        sign_times.push(start.elapsed());
+        
+        signature_size = signature.to_bytes().len();
+        
+        // Verification
+        let start = Instant::now();
+        verifying_key.verify(MESSAGE, &signature)?;
+        verify_times.push(start.elapsed());
+    }
+    
+    // Calculate statistics
+    let keygen_avg = mean_duration(&keygen_times);
+    let keygen_std = std_dev_duration(&keygen_times, keygen_avg);
+    let sign_avg = mean_duration(&sign_times);
+    let sign_std = std_dev_duration(&sign_times, sign_avg);
+    let verify_avg = mean_duration(&verify_times);
+    let verify_std = std_dev_duration(&verify_times, verify_avg);
+    
+    let result = BenchmarkResult {
+        algorithm: algorithm_name.to_string(),
+        algorithm_type: "Classical".to_string(),
+        subtype: "Signature".to_string(),
+        keygen_avg: Some(keygen_avg),
+        keygen_std: Some(keygen_std),
+        sign_avg: Some(sign_avg),
+        sign_std: Some(sign_std),
+        verify_avg: Some(verify_avg),
+        verify_std: Some(verify_std),
+        encrypt_avg: None,
+        encrypt_std: None,
+        decrypt_avg: None,
+        decrypt_std: None,
+        public_key_size: Some(public_key_size),
+        private_key_size: Some(private_key_size),
+        signature_size: Some(signature_size),
+        ciphertext_size: None
+    };
+    
+    println!("  Results for {}:", algorithm_name);
+    println!("    Key Generation: {:.6}s ± {:.6}s", keygen_avg, keygen_std);
+    println!("    Signing:        {:.6}s ± {:.6}s", sign_avg, sign_std);
+    println!("    Verification:   {:.6}s ± {:.6}s", verify_avg, verify_std);
+    println!("    Public Key:     {} bytes", public_key_size);
+    println!("    Private Key:    {} bytes", private_key_size);
+    println!("    Signature:      {} bytes", signature_size);
+    
+    Ok(result)
+}
+
+// Benchmark Post-Quantum KEM
+fn benchmark_pq_kem(kem_name: &str) -> Result<BenchmarkResult, Box<dyn Error>> {
+    println!("\nBenchmarking KEM: {}", kem_name);
+    
+    let mut keygen_times = Vec::with_capacity(NUM_RUNS);
+    let mut encap_times = Vec::with_capacity(NUM_RUNS);
+    let mut decap_times = Vec::with_capacity(NUM_RUNS);
+    
+    let kem_algorithm = match kem_name {
+        "Kyber512" => kem::Algorithm::Kyber512,
+        "Kyber768" => kem::Algorithm::Kyber768,
+        "Kyber1024" => kem::Algorithm::Kyber1024,
+        _ => return Err(Box::new(std::io::Error::new(std::io::ErrorKind::Other, 
+                                                format!("Algorithm not supported: {}", kem_name)))),
+    };
+    let kem = match kem::Kem::new(kem_algorithm) {
+        Ok(k) => k,
+        Err(e) => {
+            println!("Error initializing {}: {}", kem_name, e);
+            return Err(Box::new(std::io::Error::new(std::io::ErrorKind::Other, 
+                                                 format!("Algorithm not supported: {}", kem_name))));
+        }
+    };
+    
+    let (public_key, secret_key) = oqs_err_to_io_err(kem.keypair())?;
+    let public_key_size = public_key.len();
+    let private_key_size = secret_key.len();
+    
+    let (ciphertext, _) = oqs_err_to_io_err(kem.encapsulate(&public_key))?;
+    let ciphertext_size = ciphertext.len();
+    
+    for i in 0..NUM_RUNS {
+        println!("  Run {}/{}...", i+1, NUM_RUNS);
+        
+        // Initialize KEM
+        let kem = oqs_err_to_io_err(kem::Kem::new(kem_algorithm))?;
+        
+        // Key generation
+        let start = Instant::now();
+        let (public_key, secret_key) = oqs_err_to_io_err(kem.keypair())?;
+        keygen_times.push(start.elapsed());
+        
+        // Encapsulation
+        let start = Instant::now();
+        let (ciphertext, shared_secret_enc) = oqs_err_to_io_err(kem.encapsulate(&public_key))?;
+        encap_times.push(start.elapsed());
+        
+        // Decapsulation
+        let start = Instant::now();
+        let shared_secret_dec = oqs_err_to_io_err(kem.decapsulate(&secret_key, &ciphertext))?;
+        decap_times.push(start.elapsed());
+        
+        // Verify correctness
+        assert_eq!(shared_secret_enc, shared_secret_dec, "{} decapsulation failed!", kem_name);
+    }
+    
+    // Calculate statistics
+    let keygen_avg = mean_duration(&keygen_times);
+    let keygen_std = std_dev_duration(&keygen_times, keygen_avg);
+    let encrypt_avg = mean_duration(&encap_times);
+    let encrypt_std = std_dev_duration(&encap_times, encrypt_avg);
+    let decrypt_avg = mean_duration(&decap_times);
+    let decrypt_std = std_dev_duration(&decap_times, decrypt_avg);
+    
+    let result = BenchmarkResult {
+        algorithm: kem_name.to_string(),
+        algorithm_type: "Post-Quantum".to_string(),
+        subtype: "KEM".to_string(),
+        keygen_avg: Some(keygen_avg),
+        keygen_std: Some(keygen_std),
+        sign_avg: None,
+        sign_std: None,
+        verify_avg: None,
+        verify_std: None,
+        encrypt_avg: Some(encrypt_avg),
+        encrypt_std: Some(encrypt_std),
+        decrypt_avg: Some(decrypt_avg),
+        decrypt_std: Some(decrypt_std),
+        public_key_size: Some(public_key_size),
+        private_key_size: Some(private_key_size),
+        signature_size: None,
+        ciphertext_size: Some(ciphertext_size)
+    };
+    
+    println!("  Results for {}:", kem_name);
+    println!("    Key Generation: {:.6}s ± {:.6}s", keygen_avg, keygen_std);
+    println!("    Encapsulation:  {:.6}s ± {:.6}s", encrypt_avg, encrypt_std);
+    println!("    Decapsulation:  {:.6}s ± {:.6}s", decrypt_avg, decrypt_std);
+    println!("    Public Key:     {} bytes", public_key_size);
+    println!("    Private Key:    {} bytes", private_key_size);
+    println!("    Ciphertext:     {} bytes", ciphertext_size);
+    
+    Ok(result)
+}
+
+// Benchmark Post-Quantum Signatures
+fn benchmark_pq_sig(sig_name: &str) -> Result<BenchmarkResult, Box<dyn Error>> {
+    println!("\nBenchmarking Signature: {}", sig_name);
+    
+    let mut keygen_times = Vec::with_capacity(NUM_RUNS);
+    let mut sign_times = Vec::with_capacity(NUM_RUNS);
+    let mut verify_times = Vec::with_capacity(NUM_RUNS);
+    
+    let sig_algorithm = match sig_name {
+        "Dilithium2" => sig::Algorithm::Dilithium2,
+        "Dilithium3" => sig::Algorithm::Dilithium3,
+        "Dilithium5" => sig::Algorithm::Dilithium5,
+        "Falcon-512" => sig::Algorithm::Falcon512,
+        "Falcon-1024" => sig::Algorithm::Falcon1024,
+        "SPHINCS+-SHA2-128f-simple" => sig::Algorithm::SphincsShake128fSimple,
+        "SPHINCS+-SHA2-256f-simple" => sig::Algorithm::SphincsSha2256fSimple,
+        "SPHINCS+-SHAKE-128f-simple" => sig::Algorithm::SphincsShake128fSimple,
+        _ => return Err(Box::new(std::io::Error::new(std::io::ErrorKind::Other, 
+                                                format!("Algorithm not supported: {}", sig_name)))),
+    };
+    let sig = match sig::Sig::new(sig_algorithm) {
+        Ok(s) => s,
+        Err(e) => {
+            println!("Error initializing {}: {}", sig_name, e);
+            return Err(Box::new(std::io::Error::new(std::io::ErrorKind::Other, 
+                                                 format!("Algorithm not supported: {}", sig_name))));
+        }
+    };
+    
+    let (public_key, secret_key) = oqs_err_to_io_err(sig.keypair())?;
+    let public_key_size = public_key.len();
+    let private_key_size = secret_key.len();
+    
+    let signature = oqs_err_to_io_err(sig.sign(MESSAGE, &secret_key))?;
+    let signature_size = signature.len();
+    
+    for i in 0..NUM_RUNS {
+        println!("  Run {}/{}...", i+1, NUM_RUNS);
+        
+        // Initialize signature scheme
+        let sig = oqs_err_to_io_err(sig::Sig::new(sig_algorithm))?;
+        
+        // Key generation
+        let start = Instant::now();
+        let (public_key, secret_key) = oqs_err_to_io_err(sig.keypair())?;
+        keygen_times.push(start.elapsed());
+        
+        // Signing
+        let start = Instant::now();
+        let signature = oqs_err_to_io_err(sig.sign(MESSAGE, &secret_key))?;
+        sign_times.push(start.elapsed());
+        
+        // Verification
+        let start = Instant::now();
+        let is_valid = oqs_err_to_io_err(sig.verify(MESSAGE, &signature, &public_key))?;
+        verify_times.push(start.elapsed());
+        
+    }
+    
+    // Calculate statistics
+    let keygen_avg = mean_duration(&keygen_times);
+    let keygen_std = std_dev_duration(&keygen_times, keygen_avg);
+    let sign_avg = mean_duration(&sign_times);
+    let sign_std = std_dev_duration(&sign_times, sign_avg);
+    let verify_avg = mean_duration(&verify_times);
+    let verify_std = std_dev_duration(&verify_times, verify_avg);
+    
+    let result = BenchmarkResult {
+        algorithm: sig_name.to_string(),
+        algorithm_type: "Post-Quantum".to_string(),
+        subtype: "Signature".to_string(),
+        keygen_avg: Some(keygen_avg),
+        keygen_std: Some(keygen_std),
+        sign_avg: Some(sign_avg),
+        sign_std: Some(sign_std),
+        verify_avg: Some(verify_avg),
+        verify_std: Some(verify_std),
+        encrypt_avg: None,
+        encrypt_std: None,
+        decrypt_avg: None,
+        decrypt_std: None,
+        public_key_size: Some(public_key_size),
+        private_key_size: Some(private_key_size),
+        signature_size: Some(signature_size),
+        ciphertext_size: None
+    };
+    
+    println!("  Results for {}:", sig_name);
+    println!("    Key Generation: {:.6}s ± {:.6}s", keygen_avg, keygen_std);
+    println!("    Signing:        {:.6}s ± {:.6}s", sign_avg, sign_std);
+    println!("    Verification:   {:.6}s ± {:.6}s", verify_avg, verify_std);
+    println!("    Public Key:     {} bytes", public_key_size);
+    println!("    Private Key:    {} bytes", private_key_size);
+    println!("    Signature:      {} bytes", signature_size);
+    
+    Ok(result)
+
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
-    println!("Starting Cryptographic Algorithm Benchmarks");
-    println!("Number of runs per algorithm: {}", NUM_RUNS);
-    println!("System information: {} {}", std::env::consts::OS, std::env::consts::ARCH);
+    println!("Number of runs per algorithm: {}", NUM_RUNS)
 
     let mut results = Vec::new();
     
@@ -297,535 +817,4 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     
     Ok(())
-}
-
-// Benchmark RSA PSS (Signature)
-fn benchmark_rsa_pss(key_size: usize) -> Result<BenchmarkResult, Box<dyn Error>> {
-    let algorithm_name = format!("RSA-PSS-{}", key_size);
-    println!("\nBenchmarking {}...", algorithm_name);
-    
-    let mut keygen_times = Vec::with_capacity(NUM_RUNS);
-    let mut sign_times = Vec::with_capacity(NUM_RUNS);
-    let mut verify_times = Vec::with_capacity(NUM_RUNS);
-    
-    let mut public_key_size = 0;
-    let mut private_key_size = 0;
-    let mut signature_size = 0;
-    
-    for i in 0..NUM_RUNS {
-        println!("  Run {}/{}...", i+1, NUM_RUNS);
-        
-        // Key generation
-        let start = Instant::now();
-        let private_key = RsaPrivateKey::new(&mut OsRng, key_size)?;
-        let public_key = RsaPublicKey::from(&private_key);
-        keygen_times.push(start.elapsed());
-        
-        // Get key sizes
-        let private_der = private_key.to_pkcs8_der()?;
-        let public_der = public_key.to_public_key_der()?;
-        private_key_size = private_der.as_bytes().len();
-        public_key_size = public_der.as_bytes().len();
-        
-        // Create signing and verifying keys using the PSS module
-        let signing_key = BlindedSigningKey::<Sha256>::new(private_key);
-        let verifying_key = signing_key.verifying_key();
-        
-        // Sign the message
-        let start = Instant::now();
-        let signature = signing_key.sign_with_rng(&mut OsRng, MESSAGE);
-        sign_times.push(start.elapsed());
-        
-        signature_size = signature.to_bytes().len();
-        
-        // Verify the signature using the aliased Verifier trait
-        let start = Instant::now();
-        verifying_key.verify(MESSAGE, &signature)?;
-        verify_times.push(start.elapsed());
-    }
-    
-    // Calculate statistics
-    let keygen_avg = mean_duration(&keygen_times);
-    let keygen_std = std_dev_duration(&keygen_times, keygen_avg);
-    let sign_avg = mean_duration(&sign_times);
-    let sign_std = std_dev_duration(&sign_times, sign_avg);
-    let verify_avg = mean_duration(&verify_times);
-    let verify_std = std_dev_duration(&verify_times, verify_avg);
-    
-    let result = BenchmarkResult {
-        algorithm: algorithm_name.clone(),
-        algorithm_type: "Classical".to_string(),
-        subtype: "Signature".to_string(),
-        keygen_avg: Some(keygen_avg),
-        keygen_std: Some(keygen_std),
-        sign_avg: Some(sign_avg),
-        sign_std: Some(sign_std),
-        verify_avg: Some(verify_avg),
-        verify_std: Some(verify_std),
-        encrypt_avg: None,
-        encrypt_std: None,
-        decrypt_avg: None,
-        decrypt_std: None,
-        public_key_size: Some(public_key_size),
-        private_key_size: Some(private_key_size),
-        signature_size: Some(signature_size),
-        ciphertext_size: None,
-        ciphertext_overhead: None,
-    };
-    
-    println!("  Results for {}:", algorithm_name);
-    println!("    Key Generation: {:.6}s ± {:.6}s", keygen_avg, keygen_std);
-    println!("    Signing:        {:.6}s ± {:.6}s", sign_avg, sign_std);
-    println!("    Verification:   {:.6}s ± {:.6}s", verify_avg, verify_std);
-    println!("    Public Key:     {} bytes", public_key_size);
-    println!("    Private Key:    {} bytes", private_key_size);
-    println!("    Signature:      {} bytes", signature_size);
-    
-    Ok(result)
-}
-
-// Benchmark ECDH P-256
-fn benchmark_ecdh_p256() -> Result<BenchmarkResult, Box<dyn Error>> {
-    let algorithm_name = "ECDH-P256";
-    println!("\nBenchmarking {}...", algorithm_name);
-    
-    let mut keygen_times = Vec::with_capacity(NUM_RUNS);
-    let mut exchange_times = Vec::with_capacity(NUM_RUNS);
-    
-    // For key size calculation
-    let secret_alice = P256EphemeralSecret::random(&mut OsRng);
-    let public_alice = secret_alice.public_key();
-    let public_key_size = public_alice.to_sec1_bytes().len();
-    let private_key_size = 32; // P-256 private key is 32 bytes
-    
-    for i in 0..NUM_RUNS {
-        println!("  Run {}/{}...", i+1, NUM_RUNS);
-        
-        // Key generation for Alice
-        let start = Instant::now();
-        let secret_alice = P256EphemeralSecret::random(&mut OsRng);
-        let public_alice = secret_alice.public_key();
-        let keygen_time_alice = start.elapsed();
-        
-        // Key generation for Bob
-        let start = Instant::now();
-        let secret_bob = P256EphemeralSecret::random(&mut OsRng);
-        let public_bob = secret_bob.public_key();
-        let keygen_time_bob = start.elapsed();
-        
-        // Average of both keygen times
-        keygen_times.push((keygen_time_alice + keygen_time_bob) / 2);
-        
-        // Key exchange (Alice)
-        let start = Instant::now();
-        let shared_alice = secret_alice.diffie_hellman(&public_bob);
-        let exchange_time_alice = start.elapsed();
-        
-        // Key exchange (Bob)
-        let start = Instant::now();
-        let shared_bob = secret_bob.diffie_hellman(&public_alice);
-        let exchange_time_bob = start.elapsed();
-        
-        // Average of both exchange times
-        exchange_times.push((exchange_time_alice + exchange_time_bob) / 2);
-        
-        // Verify the shared keys match
-        assert_eq!(shared_alice.raw_secret_bytes(), shared_bob.raw_secret_bytes(), "ECDH key exchange failed!");
-    }
-    
-    // Calculate statistics
-    let keygen_avg = mean_duration(&keygen_times);
-    let keygen_std = std_dev_duration(&keygen_times, keygen_avg);
-    let exchange_avg = mean_duration(&exchange_times);
-    let exchange_std = std_dev_duration(&exchange_times, exchange_avg);
-    
-    let result = BenchmarkResult {
-        algorithm: algorithm_name.to_string(),
-        algorithm_type: "Classical".to_string(),
-        subtype: "KEM".to_string(),
-        keygen_avg: Some(keygen_avg),
-        keygen_std: Some(keygen_std),
-        sign_avg: None,
-        sign_std: None,
-        verify_avg: None,
-        verify_std: None,
-        encrypt_avg: Some(exchange_avg), // Using exchange as encrypt equivalent
-        encrypt_std: Some(exchange_std),
-        decrypt_avg: None, // No separate decrypt step in key exchange
-        decrypt_std: None,
-        public_key_size: Some(public_key_size),
-        private_key_size: Some(private_key_size),
-        signature_size: None,
-        ciphertext_size: None,
-        ciphertext_overhead: None,
-    };
-    
-    println!("  Results for {}:", algorithm_name);
-    println!("    Key Generation: {:.6}s ± {:.6}s", keygen_avg, keygen_std);
-    println!("    Key Exchange:   {:.6}s ± {:.6}s", exchange_avg, exchange_std);
-    println!("    Public Key:     {} bytes", public_key_size);
-    println!("    Private Key:    {} bytes", private_key_size);
-    println!("    Shared Secret:  32 bytes");
-    
-    Ok(result)
-}
-
-// Benchmark ECDH P-384
-fn benchmark_ecdh_p384() -> Result<BenchmarkResult, Box<dyn Error>> {
-    let algorithm_name = "ECDH-P384";
-    println!("\nBenchmarking {}...", algorithm_name);
-    
-    let mut keygen_times = Vec::with_capacity(NUM_RUNS);
-    let mut exchange_times = Vec::with_capacity(NUM_RUNS);
-    
-    // For key size calculation
-    let secret_alice = P384EphemeralSecret::random(&mut OsRng);
-    let public_alice = secret_alice.public_key();
-    let public_key_size = public_alice.to_sec1_bytes().len();
-    let private_key_size = 48; // P-384 private key is 48 bytes
-    
-    for i in 0..NUM_RUNS {
-        println!("  Run {}/{}...", i+1, NUM_RUNS);
-        
-        // Key generation for Alice
-        let start = Instant::now();
-        let secret_alice = P384EphemeralSecret::random(&mut OsRng);
-        let public_alice = secret_alice.public_key();
-        let keygen_time_alice = start.elapsed();
-        
-        // Key generation for Bob
-        let start = Instant::now();
-        let secret_bob = P384EphemeralSecret::random(&mut OsRng);
-        let public_bob = secret_bob.public_key();
-        let keygen_time_bob = start.elapsed();
-        
-        // Average of both keygen times
-        keygen_times.push((keygen_time_alice + keygen_time_bob) / 2);
-        
-        // Key exchange (Alice)
-        let start = Instant::now();
-        let shared_alice = secret_alice.diffie_hellman(&public_bob);
-        let exchange_time_alice = start.elapsed();
-        
-        // Key exchange (Bob)
-        let start = Instant::now();
-        let shared_bob = secret_bob.diffie_hellman(&public_alice);
-        let exchange_time_bob = start.elapsed();
-        
-        // Average of both exchange times
-        exchange_times.push((exchange_time_alice + exchange_time_bob) / 2);
-        
-        // Verify the shared keys match
-        assert_eq!(shared_alice.raw_secret_bytes(), shared_bob.raw_secret_bytes(), "ECDH key exchange failed!");
-    }
-    
-    // Calculate statistics
-    let keygen_avg = mean_duration(&keygen_times);
-    let keygen_std = std_dev_duration(&keygen_times, keygen_avg);
-    let exchange_avg = mean_duration(&exchange_times);
-    let exchange_std = std_dev_duration(&exchange_times, exchange_avg);
-    
-    let result = BenchmarkResult {
-        algorithm: algorithm_name.to_string(),
-        algorithm_type: "Classical".to_string(),
-        subtype: "KEM".to_string(),
-        keygen_avg: Some(keygen_avg),
-        keygen_std: Some(keygen_std),
-        sign_avg: None,
-        sign_std: None,
-        verify_avg: None,
-        verify_std: None,
-        encrypt_avg: Some(exchange_avg), // Using exchange as encrypt equivalent
-        encrypt_std: Some(exchange_std),
-        decrypt_avg: None, // No separate decrypt step in key exchange
-        decrypt_std: None,
-        public_key_size: Some(public_key_size),
-        private_key_size: Some(private_key_size),
-        signature_size: None,
-        ciphertext_size: None,
-        ciphertext_overhead: None,
-    };
-    
-    println!("  Results for {}:", algorithm_name);
-    println!("    Key Generation: {:.6}s ± {:.6}s", keygen_avg, keygen_std);
-    println!("    Key Exchange:   {:.6}s ± {:.6}s", exchange_avg, exchange_std);
-    println!("    Public Key:     {} bytes", public_key_size);
-    println!("    Private Key:    {} bytes", private_key_size);
-    println!("    Shared Secret:  48 bytes");
-    
-    Ok(result)
-}
-
-// Benchmark Ed25519 Signatures
-fn benchmark_ed25519() -> Result<BenchmarkResult, Box<dyn Error>> {
-    let algorithm_name = "Ed25519";
-    println!("\nBenchmarking {}...", algorithm_name);
-    
-    let mut keygen_times = Vec::with_capacity(NUM_RUNS);
-    let mut sign_times = Vec::with_capacity(NUM_RUNS);
-    let mut verify_times = Vec::with_capacity(NUM_RUNS);
-    
-    let mut signature_size = 0;
-    
-    // Key sizes are fixed for Ed25519
-    let public_key_size = 32; // 32 bytes for Ed25519 public key
-    let private_key_size = 32; // 32 bytes for Ed25519 private key
-    
-    for i in 0..NUM_RUNS {
-        println!("  Run {}/{}...", i+1, NUM_RUNS);
-        
-        // Key generation
-        let start = Instant::now();
-        let secret_bytes = rand::random::<[u8; 32]>();
-        let signing_key = Ed25519SigningKey::from_bytes(&secret_bytes);
-        let verifying_key = Ed25519VerifyingKey::from(&signing_key);
-        keygen_times.push(start.elapsed());
-        
-        // Signing
-        let start = Instant::now();
-        let signature = signing_key.sign(MESSAGE);
-        sign_times.push(start.elapsed());
-        
-        signature_size = signature.to_bytes().len();
-        
-        // Verification
-        let start = Instant::now();
-        verifying_key.verify(MESSAGE, &signature)?;
-        verify_times.push(start.elapsed());
-    }
-    
-    // Calculate statistics
-    let keygen_avg = mean_duration(&keygen_times);
-    let keygen_std = std_dev_duration(&keygen_times, keygen_avg);
-    let sign_avg = mean_duration(&sign_times);
-    let sign_std = std_dev_duration(&sign_times, sign_avg);
-    let verify_avg = mean_duration(&verify_times);
-    let verify_std = std_dev_duration(&verify_times, verify_avg);
-    
-    let result = BenchmarkResult {
-        algorithm: algorithm_name.to_string(),
-        algorithm_type: "Classical".to_string(),
-        subtype: "Signature".to_string(),
-        keygen_avg: Some(keygen_avg),
-        keygen_std: Some(keygen_std),
-        sign_avg: Some(sign_avg),
-        sign_std: Some(sign_std),
-        verify_avg: Some(verify_avg),
-        verify_std: Some(verify_std),
-        encrypt_avg: None,
-        encrypt_std: None,
-        decrypt_avg: None,
-        decrypt_std: None,
-        public_key_size: Some(public_key_size),
-        private_key_size: Some(private_key_size),
-        signature_size: Some(signature_size),
-        ciphertext_size: None,
-        ciphertext_overhead: None,
-    };
-    
-    println!("  Results for {}:", algorithm_name);
-    println!("    Key Generation: {:.6}s ± {:.6}s", keygen_avg, keygen_std);
-    println!("    Signing:        {:.6}s ± {:.6}s", sign_avg, sign_std);
-    println!("    Verification:   {:.6}s ± {:.6}s", verify_avg, verify_std);
-    println!("    Public Key:     {} bytes", public_key_size);
-    println!("    Private Key:    {} bytes", private_key_size);
-    println!("    Signature:      {} bytes", signature_size);
-    
-    Ok(result)
-}
-
-// Benchmark Post-Quantum KEM
-fn benchmark_pq_kem(kem_name: &str) -> Result<BenchmarkResult, Box<dyn Error>> {
-    println!("\nBenchmarking KEM: {}", kem_name);
-    
-    let mut keygen_times = Vec::with_capacity(NUM_RUNS);
-    let mut encap_times = Vec::with_capacity(NUM_RUNS);
-    let mut decap_times = Vec::with_capacity(NUM_RUNS);
-    
-    let kem_algorithm = match kem_name {
-        "Kyber512" => kem::Algorithm::Kyber512,
-        "Kyber768" => kem::Algorithm::Kyber768,
-        "Kyber1024" => kem::Algorithm::Kyber1024,
-        _ => return Err(Box::new(std::io::Error::new(std::io::ErrorKind::Other, 
-                                                format!("Algorithm not supported: {}", kem_name)))),
-    };
-    let kem = match kem::Kem::new(kem_algorithm) {
-        Ok(k) => k,
-        Err(e) => {
-            println!("Error initializing {}: {}", kem_name, e);
-            return Err(Box::new(std::io::Error::new(std::io::ErrorKind::Other, 
-                                                 format!("Algorithm not supported: {}", kem_name))));
-        }
-    };
-    
-    let (public_key, secret_key) = oqs_err_to_io_err(kem.keypair())?;
-    let public_key_size = public_key.len();
-    let private_key_size = secret_key.len();
-    
-    let (ciphertext, _) = oqs_err_to_io_err(kem.encapsulate(&public_key))?;
-    let ciphertext_size = ciphertext.len();
-    
-    for i in 0..NUM_RUNS {
-        println!("  Run {}/{}...", i+1, NUM_RUNS);
-        
-        // Initialize KEM
-        let kem = oqs_err_to_io_err(kem::Kem::new(kem_algorithm))?;
-        
-        // Key generation
-        let start = Instant::now();
-        let (public_key, secret_key) = oqs_err_to_io_err(kem.keypair())?;
-        keygen_times.push(start.elapsed());
-        
-        // Encapsulation
-        let start = Instant::now();
-        let (ciphertext, shared_secret_enc) = oqs_err_to_io_err(kem.encapsulate(&public_key))?;
-        encap_times.push(start.elapsed());
-        
-        // Decapsulation
-        let start = Instant::now();
-        let shared_secret_dec = oqs_err_to_io_err(kem.decapsulate(&secret_key, &ciphertext))?;
-        decap_times.push(start.elapsed());
-        
-        // Verify correctness
-        assert_eq!(shared_secret_enc, shared_secret_dec, "{} decapsulation failed!", kem_name);
-    }
-    
-    // Calculate statistics
-    let keygen_avg = mean_duration(&keygen_times);
-    let keygen_std = std_dev_duration(&keygen_times, keygen_avg);
-    let encrypt_avg = mean_duration(&encap_times);
-    let encrypt_std = std_dev_duration(&encap_times, encrypt_avg);
-    let decrypt_avg = mean_duration(&decap_times);
-    let decrypt_std = std_dev_duration(&decap_times, decrypt_avg);
-    
-    let result = BenchmarkResult {
-        algorithm: kem_name.to_string(),
-        algorithm_type: "Post-Quantum".to_string(),
-        subtype: "KEM".to_string(),
-        keygen_avg: Some(keygen_avg),
-        keygen_std: Some(keygen_std),
-        sign_avg: None,
-        sign_std: None,
-        verify_avg: None,
-        verify_std: None,
-        encrypt_avg: Some(encrypt_avg),
-        encrypt_std: Some(encrypt_std),
-        decrypt_avg: Some(decrypt_avg),
-        decrypt_std: Some(decrypt_std),
-        public_key_size: Some(public_key_size),
-        private_key_size: Some(private_key_size),
-        signature_size: None,
-        ciphertext_size: Some(ciphertext_size),
-        ciphertext_overhead: None,
-    };
-    
-    println!("  Results for {}:", kem_name);
-    println!("    Key Generation: {:.6}s ± {:.6}s", keygen_avg, keygen_std);
-    println!("    Encapsulation:  {:.6}s ± {:.6}s", encrypt_avg, encrypt_std);
-    println!("    Decapsulation:  {:.6}s ± {:.6}s", decrypt_avg, decrypt_std);
-    println!("    Public Key:     {} bytes", public_key_size);
-    println!("    Private Key:    {} bytes", private_key_size);
-    println!("    Ciphertext:     {} bytes", ciphertext_size);
-    
-    Ok(result)
-}
-
-// Benchmark Post-Quantum Signatures
-fn benchmark_pq_sig(sig_name: &str) -> Result<BenchmarkResult, Box<dyn Error>> {
-    println!("\nBenchmarking Signature: {}", sig_name);
-    
-    let mut keygen_times = Vec::with_capacity(NUM_RUNS);
-    let mut sign_times = Vec::with_capacity(NUM_RUNS);
-    let mut verify_times = Vec::with_capacity(NUM_RUNS);
-    
-    let sig_algorithm = match sig_name {
-        "Dilithium2" => sig::Algorithm::Dilithium2,
-        "Dilithium3" => sig::Algorithm::Dilithium3,
-        "Dilithium5" => sig::Algorithm::Dilithium5,
-        "Falcon-512" => sig::Algorithm::Falcon512,
-        "Falcon-1024" => sig::Algorithm::Falcon1024,
-        "SPHINCS+-SHA2-128f-simple" => sig::Algorithm::SphincsShake128fSimple,
-        "SPHINCS+-SHA2-256f-simple" => sig::Algorithm::SphincsSha2256fSimple,
-        "SPHINCS+-SHAKE-128f-simple" => sig::Algorithm::SphincsShake128fSimple,
-        _ => return Err(Box::new(std::io::Error::new(std::io::ErrorKind::Other, 
-                                                format!("Algorithm not supported: {}", sig_name)))),
-    };
-    let sig = match sig::Sig::new(sig_algorithm) {
-        Ok(s) => s,
-        Err(e) => {
-            println!("Error initializing {}: {}", sig_name, e);
-            return Err(Box::new(std::io::Error::new(std::io::ErrorKind::Other, 
-                                                 format!("Algorithm not supported: {}", sig_name))));
-        }
-    };
-    
-    let (public_key, secret_key) = oqs_err_to_io_err(sig.keypair())?;
-    let public_key_size = public_key.len();
-    let private_key_size = secret_key.len();
-    
-    let signature = oqs_err_to_io_err(sig.sign(MESSAGE, &secret_key))?;
-    let signature_size = signature.len();
-    
-    for i in 0..NUM_RUNS {
-        println!("  Run {}/{}...", i+1, NUM_RUNS);
-        
-        // Initialize signature scheme
-        let sig = oqs_err_to_io_err(sig::Sig::new(sig_algorithm))?;
-        
-        // Key generation
-        let start = Instant::now();
-        let (public_key, secret_key) = oqs_err_to_io_err(sig.keypair())?;
-        keygen_times.push(start.elapsed());
-        
-        // Signing
-        let start = Instant::now();
-        let signature = oqs_err_to_io_err(sig.sign(MESSAGE, &secret_key))?;
-        sign_times.push(start.elapsed());
-        
-        // Verification
-        let start = Instant::now();
-        let is_valid = oqs_err_to_io_err(sig.verify(MESSAGE, &signature, &public_key))?;
-        verify_times.push(start.elapsed());
-        
-    }
-    
-    // Calculate statistics
-    let keygen_avg = mean_duration(&keygen_times);
-    let keygen_std = std_dev_duration(&keygen_times, keygen_avg);
-    let sign_avg = mean_duration(&sign_times);
-    let sign_std = std_dev_duration(&sign_times, sign_avg);
-    let verify_avg = mean_duration(&verify_times);
-    let verify_std = std_dev_duration(&verify_times, verify_avg);
-    
-    let result = BenchmarkResult {
-        algorithm: sig_name.to_string(),
-        algorithm_type: "Post-Quantum".to_string(),
-        subtype: "Signature".to_string(),
-        keygen_avg: Some(keygen_avg),
-        keygen_std: Some(keygen_std),
-        sign_avg: Some(sign_avg),
-        sign_std: Some(sign_std),
-        verify_avg: Some(verify_avg),
-        verify_std: Some(verify_std),
-        encrypt_avg: None,
-        encrypt_std: None,
-        decrypt_avg: None,
-        decrypt_std: None,
-        public_key_size: Some(public_key_size),
-        private_key_size: Some(private_key_size),
-        signature_size: Some(signature_size),
-        ciphertext_size: None,
-        ciphertext_overhead: None,
-    };
-    
-    println!("  Results for {}:", sig_name);
-    println!("    Key Generation: {:.6}s ± {:.6}s", keygen_avg, keygen_std);
-    println!("    Signing:        {:.6}s ± {:.6}s", sign_avg, sign_std);
-    println!("    Verification:   {:.6}s ± {:.6}s", verify_avg, verify_std);
-    println!("    Public Key:     {} bytes", public_key_size);
-    println!("    Private Key:    {} bytes", private_key_size);
-    println!("    Signature:      {} bytes", signature_size);
-    
-    Ok(result)
-
 }
