@@ -1,9 +1,9 @@
 [package]
-name = "crypto-benchmarks"
+name = "liboqs-pqc-benchmarks"
 version = "0.1.0"
 edition = "2024"
 authors = ["Rudolfo Cristo"]
-description = "Benchmarking tool for classical and post-quantum cryptographic algorithms"
+description = "Benchmarking tool for classical and post-quantum cryptographic algorithms using liboqs"
 
 [dependencies]
 # Core functionality
