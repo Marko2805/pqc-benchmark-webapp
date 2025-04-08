@@ -15,15 +15,38 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
+	// liboqs-go
 	"github.com/open-quantum-safe/liboqs-go/oqs"
+
+	// CIRCL pour ML-KEM et ML-DSA
+	"github.com/cloudflare/circl/kem"
+	"github.com/cloudflare/circl/kem/kyber/kyber1024"
+	"github.com/cloudflare/circl/kem/kyber/kyber512"
+	"github.com/cloudflare/circl/kem/kyber/kyber768"
+	"github.com/cloudflare/circl/sign"
+	"github.com/cloudflare/circl/sign/dilithium/mode2"
+	"github.com/cloudflare/circl/sign/dilithium/mode3"
+	"github.com/cloudflare/circl/sign/dilithium/mode5"
+
+	// SPHINCS+ (kasperdi/SPHINCSPLUS-golang)
+	"github.com/kasperdi/SPHINCSPLUS-golang/parameters"
+	"github.com/kasperdi/SPHINCSPLUS-golang/sphincs"
 )
 
 const (
-	NUM_RUNS   = 5 // Number of executions for each algorithm
+	NUM_RUNS   = 1000 // Number of executions for each algorithm
 	MESSAGE    = "Alice and Bob walk into a cryptography conference. Alice whispers to Bob, \"I just developed an unbreakable encryption scheme!\"Bob replies, \"That's great! Who did you tell?\"Alice says, \"I only told Eve.\"Bob sighs and says, \"Well, now the whole world knows.\""
 	OUTPUT_DIR = "./Go/results" // Output directory for results
+)
+
+// Variables pour la disponibilité des bibliothèques
+var (
+	liboqsAvailable      bool
+	circlAvailable       bool
+	sphincsPlusAvailable bool
 )
 
 // Structure to store benchmark results
@@ -131,7 +154,7 @@ func benchmarkPQKEM(kemName string) {
 	// Store results
 	result := BenchmarkResult{
 		Algorithm:      kemName,
-		Type:           "Post-Quantum",
+		Type:           "Post-Quantum (liboqs-go)",
 		Subtype:        "KEM",
 		KeyGenAvg:      keygenAvg,
 		KeyGenStd:      keygenStd,
@@ -232,7 +255,7 @@ func benchmarkPQSig(sigName string) {
 	// Store results
 	result := BenchmarkResult{
 		Algorithm:      sigName,
-		Type:           "Post-Quantum",
+		Type:           "Post-Quantum (liboqs-go)",
 		Subtype:        "Signature",
 		KeyGenAvg:      keygenAvg,
 		KeyGenStd:      keygenStd,
@@ -326,6 +349,94 @@ func exportResults() {
 	fmt.Printf("\nResults exported to %s\n", filename)
 }
 
+// Export results to separate CSV files by implementation type
+func exportResultsByType() {
+	// Create output directory if it doesn't exist
+	if err := os.MkdirAll(OUTPUT_DIR, 0755); err != nil {
+		log.Fatalf("Error creating output directory: %v", err)
+	}
+
+	// Group results by implementation type
+	resultsByType := make(map[string][]BenchmarkResult)
+
+	for _, result := range results {
+		// Extract implementation type from the Type field
+		implType := result.Type
+		resultsByType[implType] = append(resultsByType[implType], result)
+	}
+
+	// Generate timestamp for all files
+	timestamp := time.Now().Format("20060102_150405")
+
+	// Export separate file for each implementation type
+	for implType, typeResults := range resultsByType {
+		// Create a safe filename from the implementation type
+		safeType := implType
+		for _, ch := range []string{" ", "(", ")", "/"} {
+			safeType = strings.ReplaceAll(safeType, ch, "_")
+		}
+
+		filename := filepath.Join(OUTPUT_DIR, fmt.Sprintf("crypto_comparison_%s_%s.csv", safeType, timestamp))
+
+		// Create CSV file
+		file, err := os.Create(filename)
+		if err != nil {
+			log.Fatalf("Error creating CSV file for %s: %v", implType, err)
+		}
+
+		// Prepare CSV writer
+		writer := csv.NewWriter(file)
+
+		// Write header
+		headers := []string{
+			"algorithm", "type", "subtype",
+			"keygen_avg", "keygen_std",
+			"sign_avg", "sign_std",
+			"verify_avg", "verify_std",
+			"encrypt_avg", "encrypt_std",
+			"decrypt_avg", "decrypt_std",
+			"public_key_size", "private_key_size",
+			"signature_size", "ciphertext_size", "ciphertext_overhead",
+		}
+
+		if err := writer.Write(headers); err != nil {
+			log.Fatalf("Error writing CSV header: %v", err)
+		}
+
+		// Write data
+		for _, r := range typeResults {
+			row := []string{
+				r.Algorithm,
+				r.Type,
+				r.Subtype,
+				fmt.Sprintf("%.6f", r.KeyGenAvg),
+				fmt.Sprintf("%.6f", r.KeyGenStd),
+				fmt.Sprintf("%.6f", r.SignAvg),
+				fmt.Sprintf("%.6f", r.SignStd),
+				fmt.Sprintf("%.6f", r.VerifyAvg),
+				fmt.Sprintf("%.6f", r.VerifyStd),
+				fmt.Sprintf("%.6f", r.EncryptAvg),
+				fmt.Sprintf("%.6f", r.EncryptStd),
+				fmt.Sprintf("%.6f", r.DecryptAvg),
+				fmt.Sprintf("%.6f", r.DecryptStd),
+				fmt.Sprintf("%d", r.PublicKeySize),
+				fmt.Sprintf("%d", r.PrivateKeySize),
+				fmt.Sprintf("%d", r.SignatureSize),
+				fmt.Sprintf("%d", r.CiphertextSize),
+				fmt.Sprintf("%d", r.CiphertextOverhead),
+			}
+
+			if err := writer.Write(row); err != nil {
+				log.Fatalf("Error writing CSV row: %v", err)
+			}
+		}
+
+		writer.Flush()
+		file.Close()
+		fmt.Printf("\nResults for %s exported to %s\n", implType, filename)
+	}
+}
+
 // Main function to run the benchmarks
 func runBenchmarks() {
 	fmt.Println("Starting Cryptographic Algorithm Benchmarks")
@@ -356,28 +467,14 @@ func runBenchmarks() {
 	// Ed25519
 	benchmarkEd25519()
 
-	// Post-quantum algorithms
-	// Check if the liboqs library is available
-	var liboqsAvailable bool
-	defer func() {
-		if r := recover(); r != nil {
-			fmt.Println("liboqs library not available, skipping post-quantum algorithms")
-			liboqsAvailable = false
-		}
-	}()
+	// Vérifier la disponibilité des bibliothèques PQ
+	liboqsAvailable = checkLiboqsAvailability()
+	circlAvailable = checkCIRCLAvailability()
+	sphincsPlusAvailable = checkSPHINCSPlusAvailability()
 
-	// Test if liboqs is usable
-	try := func() {
-		liboqsVersion := oqs.LiboqsVersion()
-		if liboqsVersion != "" {
-			liboqsAvailable = true
-			fmt.Printf("\nliboqs version: %s\n", liboqsVersion)
-		}
-	}
-	try()
-
+	// Benchmarks liboqs-go
 	if liboqsAvailable {
-		fmt.Println("\n=== Post-Quantum Cryptography Benchmarks ===")
+		fmt.Println("\n=== liboqs-go Post-Quantum Cryptography Benchmarks ===")
 
 		// KEMs
 		fmt.Println("\n--- Post-Quantum Key Encapsulation Mechanisms (KEM) ---")
@@ -412,9 +509,43 @@ func runBenchmarks() {
 		}
 	}
 
+	// CIRCL benchmarks
+	if circlAvailable {
+		fmt.Println("\n=== CIRCL Post-Quantum Cryptography Benchmarks ===")
+
+		// KEMs from CIRCL
+		fmt.Println("\n--- CIRCL ML-KEM Key Encapsulation Mechanisms ---")
+		kemVariants := []string{"ML-KEM-512", "ML-KEM-768", "ML-KEM-1024"}
+		for _, variant := range kemVariants {
+			benchmarkCIRCLKEM(variant)
+		}
+
+		// Signatures from CIRCL
+		fmt.Println("\n--- CIRCL ML-DSA Digital Signature Algorithms ---")
+		sigVariants := []string{"ML-DSA-44", "ML-DSA-65", "ML-DSA-87"}
+		for _, variant := range sigVariants {
+			benchmarkCIRCLSig(variant)
+		}
+	}
+
+	// SPHINCS+ (golang) benchmarks
+	if sphincsPlusAvailable {
+		fmt.Println("\n=== SPHINCS+ (golang) Benchmarks ===")
+		sphincsVariants := []string{
+			"SPHINCS+-SHA2-128f-simple",
+			"SPHINCS+-SHA2-256f-simple",
+			"SPHINCS+-SHAKE-128f-simple",
+		}
+
+		for _, variant := range sphincsVariants {
+			benchmarkSPHINCSPlusSig(variant)
+		}
+	}
+
 	// Export results
 	if len(results) > 0 {
 		exportResults()
+		exportResultsByType() // Export separate CSVs by implementation type
 	} else {
 		fmt.Println("\nNo benchmarks completed successfully.")
 	}
@@ -851,6 +982,382 @@ func benchmarkEd25519() {
 	fmt.Printf("    Public Key:     %d bytes\n", publicKeySize)
 	fmt.Printf("    Private Key:    %d bytes\n", privateKeySize)
 	fmt.Printf("    Signature:      %d bytes\n", signatureSize)
+}
+
+// Benchmark CIRCL ML-KEM
+func benchmarkCIRCLKEM(kemVariant string) {
+	var algorithmName string
+	var scheme kem.Scheme
+
+	// Map the variant names to CIRCL schemes
+	switch kemVariant {
+	case "ML-KEM-512":
+		algorithmName = "CIRCL-ML-KEM-512"
+		scheme = kyber512.Scheme()
+	case "ML-KEM-768":
+		algorithmName = "CIRCL-ML-KEM-768"
+		scheme = kyber768.Scheme()
+	case "ML-KEM-1024":
+		algorithmName = "CIRCL-ML-KEM-1024"
+		scheme = kyber1024.Scheme()
+	default:
+		log.Fatalf("Unsupported ML-KEM variant: %s", kemVariant)
+	}
+
+	fmt.Printf("\nBenchmarking %s...\n", algorithmName)
+
+	// Variables to store times and statistical calculations
+	keygenTimes := make([]float64, NUM_RUNS)
+	encapTimes := make([]float64, NUM_RUNS)
+	decapTimes := make([]float64, NUM_RUNS)
+
+	var publicKeySize, secretKeySize, ciphertextSize, sharedSecretSize int
+
+	for i := 0; i < NUM_RUNS; i++ {
+		fmt.Printf("  Run %d/%d...\n", i+1, NUM_RUNS)
+
+		// Key generation
+		start := time.Now()
+		publicKey, privateKey, err := scheme.GenerateKeyPair()
+		if err != nil {
+			log.Fatalf("Error generating keypair: %v", err)
+		}
+		keygenTime := time.Since(start).Seconds()
+		keygenTimes[i] = keygenTime
+
+		// Encapsulation
+		start = time.Now()
+		ciphertext, sharedSecret, err := scheme.Encapsulate(publicKey)
+		if err != nil {
+			log.Fatalf("Error during encapsulation: %v", err)
+		}
+		encapTime := time.Since(start).Seconds()
+		encapTimes[i] = encapTime
+
+		// Decapsulation
+		start = time.Now()
+		decapSharedSecret, err := scheme.Decapsulate(privateKey, ciphertext)
+		if err != nil {
+			log.Fatalf("Error during decapsulation: %v", err)
+		}
+		decapTime := time.Since(start).Seconds()
+		decapTimes[i] = decapTime
+
+		// Verification
+		if !bytes.Equal(sharedSecret, decapSharedSecret) {
+			log.Fatal("Shared secrets don't match!")
+		}
+
+		// Store sizes (only once is enough)
+		if i == 0 {
+			pkBytes, _ := publicKey.MarshalBinary()
+			skBytes, _ := privateKey.MarshalBinary()
+			publicKeySize = len(pkBytes)
+			secretKeySize = len(skBytes)
+			ciphertextSize = len(ciphertext)
+			sharedSecretSize = len(sharedSecret)
+		}
+	}
+
+	// Calculate averages and standard deviations
+	keygenAvg := average(keygenTimes)
+	keygenStd := stdDev(keygenTimes)
+	encapAvg := average(encapTimes)
+	encapStd := stdDev(encapTimes)
+	decapAvg := average(decapTimes)
+	decapStd := stdDev(decapTimes)
+
+	// Store results
+	result := BenchmarkResult{
+		Algorithm:      algorithmName,
+		Type:           "Post-Quantum (CIRCL)",
+		Subtype:        "KEM",
+		KeyGenAvg:      keygenAvg,
+		KeyGenStd:      keygenStd,
+		EncryptAvg:     encapAvg,
+		EncryptStd:     encapStd,
+		DecryptAvg:     decapAvg,
+		DecryptStd:     decapStd,
+		PublicKeySize:  publicKeySize,
+		PrivateKeySize: secretKeySize,
+		CiphertextSize: ciphertextSize,
+	}
+
+	results = append(results, result)
+
+	// Display results
+	fmt.Printf("  Results for %s:\n", algorithmName)
+	fmt.Printf("    Key Generation: %.6fs ± %.6fs\n", keygenAvg, keygenStd)
+	fmt.Printf("    Encapsulation:  %.6fs ± %.6fs\n", encapAvg, encapStd)
+	fmt.Printf("    Decapsulation:  %.6fs ± %.6fs\n", decapAvg, decapStd)
+	fmt.Printf("    Public Key:     %d bytes\n", publicKeySize)
+	fmt.Printf("    Private Key:    %d bytes\n", secretKeySize)
+	fmt.Printf("    Ciphertext:     %d bytes\n", ciphertextSize)
+	fmt.Printf("    Shared Secret:  %d bytes\n", sharedSecretSize)
+}
+
+// Benchmark CIRCL ML-DSA
+func benchmarkCIRCLSig(sigVariant string) {
+	var algorithmName string
+	var scheme sign.Scheme
+
+	// Map the variant names to CIRCL schemes
+	switch sigVariant {
+	case "ML-DSA-44":
+		algorithmName = "CIRCL-ML-DSA-44" // Dilithium2
+		scheme = mode2.Scheme()
+	case "ML-DSA-65":
+		algorithmName = "CIRCL-ML-DSA-65" // Dilithium3
+		scheme = mode3.Scheme()
+	case "ML-DSA-87":
+		algorithmName = "CIRCL-ML-DSA-87" // Dilithium5
+		scheme = mode5.Scheme()
+	default:
+		log.Fatalf("Unsupported ML-DSA variant: %s", sigVariant)
+	}
+
+	fmt.Printf("\nBenchmarking %s...\n", algorithmName)
+
+	// Variables to store times and statistical calculations
+	keygenTimes := make([]float64, NUM_RUNS)
+	signTimes := make([]float64, NUM_RUNS)
+	verifyTimes := make([]float64, NUM_RUNS)
+
+	var publicKeySize, secretKeySize, signatureSize int
+	msgBytes := []byte(MESSAGE)
+
+	for i := 0; i < NUM_RUNS; i++ {
+		fmt.Printf("  Run %d/%d...\n", i+1, NUM_RUNS)
+
+		// Key generation
+		start := time.Now()
+		publicKey, privateKey, err := scheme.GenerateKey()
+		if err != nil {
+			log.Fatalf("Error generating key: %v", err)
+		}
+		keygenTime := time.Since(start).Seconds()
+		keygenTimes[i] = keygenTime
+
+		// Signature
+		start = time.Now()
+		signature := scheme.Sign(privateKey, msgBytes, nil)
+		signTime := time.Since(start).Seconds()
+		signTimes[i] = signTime
+
+		// Verification
+		start = time.Now()
+		isValid := scheme.Verify(publicKey, msgBytes, signature, nil)
+		if !isValid {
+			log.Fatal("Signature verification failed!")
+		}
+		verifyTime := time.Since(start).Seconds()
+		verifyTimes[i] = verifyTime
+
+		// Store sizes (only once is enough)
+		if i == 0 {
+			pkBytes, _ := publicKey.MarshalBinary()
+			skBytes, _ := privateKey.MarshalBinary()
+			publicKeySize = len(pkBytes)
+			secretKeySize = len(skBytes)
+			signatureSize = len(signature)
+		}
+	}
+
+	// Calculate averages and standard deviations
+	keygenAvg := average(keygenTimes)
+	keygenStd := stdDev(keygenTimes)
+	signAvg := average(signTimes)
+	signStd := stdDev(signTimes)
+	verifyAvg := average(verifyTimes)
+	verifyStd := stdDev(verifyTimes)
+
+	// Store results
+	result := BenchmarkResult{
+		Algorithm:      algorithmName,
+		Type:           "Post-Quantum (CIRCL)",
+		Subtype:        "Signature",
+		KeyGenAvg:      keygenAvg,
+		KeyGenStd:      keygenStd,
+		SignAvg:        signAvg,
+		SignStd:        signStd,
+		VerifyAvg:      verifyAvg,
+		VerifyStd:      verifyStd,
+		PublicKeySize:  publicKeySize,
+		PrivateKeySize: secretKeySize,
+		SignatureSize:  signatureSize,
+	}
+
+	results = append(results, result)
+
+	// Display results
+	fmt.Printf("  Results for %s:\n", algorithmName)
+	fmt.Printf("    Key Generation: %.6fs ± %.6fs\n", keygenAvg, keygenStd)
+	fmt.Printf("    Signing:        %.6fs ± %.6fs\n", signAvg, signStd)
+	fmt.Printf("    Verification:   %.6fs ± %.6fs\n", verifyAvg, verifyStd)
+	fmt.Printf("    Public Key:     %d bytes\n", publicKeySize)
+	fmt.Printf("    Private Key:    %d bytes\n", secretKeySize)
+	fmt.Printf("    Signature:      %d bytes\n", signatureSize)
+}
+
+// Benchmark SPHINCS+
+func benchmarkSPHINCSPlusSig(variant string) {
+	// Map variant string to appropriate parameter set
+	var params *parameters.Parameters
+	var algorithmName string
+
+	switch variant {
+	case "SPHINCS+-SHA2-128f-simple":
+		algorithmName = "SPHINCSPLUS-golang-SHA2-128f-simple"
+		params = parameters.MakeSphincsPlusSHA256128fSimple(false)
+	case "SPHINCS+-SHA2-256f-simple":
+		algorithmName = "SPHINCSPLUS-golang-SHA2-256f-simple"
+		params = parameters.MakeSphincsPlusSHA256256fSimple(false)
+	case "SPHINCS+-SHAKE-128f-simple":
+		algorithmName = "SPHINCSPLUS-golang-SHAKE-128f-simple"
+		params = parameters.MakeSphincsPlusSHAKE256128fSimple(false)
+	default:
+		log.Fatalf("Unsupported SPHINCS+ variant: %s", variant)
+	}
+
+	fmt.Printf("\nBenchmarking %s...\n", algorithmName)
+
+	// Variables to store times and statistical calculations
+	keygenTimes := make([]float64, NUM_RUNS)
+	signTimes := make([]float64, NUM_RUNS)
+	verifyTimes := make([]float64, NUM_RUNS)
+
+	var publicKeySize, secretKeySize, signatureSize int
+	msgBytes := []byte(MESSAGE)
+
+	for i := 0; i < NUM_RUNS; i++ {
+		fmt.Printf("  Run %d/%d...\n", i+1, NUM_RUNS)
+
+		// Key generation
+		start := time.Now()
+		sk, pk := sphincs.Spx_keygen(params)
+		keygenTime := time.Since(start).Seconds()
+		keygenTimes[i] = keygenTime
+
+		// Signature
+		start = time.Now()
+		signature := sphincs.Spx_sign(params, msgBytes, sk)
+		signTime := time.Since(start).Seconds()
+		signTimes[i] = signTime
+
+		// Verification
+		start = time.Now()
+		isValid := sphincs.Spx_verify(params, msgBytes, signature, pk)
+		if !isValid {
+			log.Fatal("Signature verification failed!")
+		}
+		verifyTime := time.Since(start).Seconds()
+		verifyTimes[i] = verifyTime
+
+		// Store sizes (only once is enough)
+		if i == 0 {
+			// Estimate key sizes based on components
+			publicKeySize = len(pk.PKseed) + len(pk.PKroot)
+			secretKeySize = len(sk.SKseed) + len(sk.SKprf) + len(sk.PKseed) + len(sk.PKroot)
+
+			// For signature size, we need to estimate it based on the components
+			sigSize := len(signature.R)
+			sigSize += len(signature.SIG_FORS.GetSK(0)) * params.K
+			authSize := len(signature.SIG_FORS.GetAUTH(0))
+			sigSize += authSize * params.K
+
+			for _, xmssSig := range signature.SIG_HT.XMSSSignatures {
+				sigSize += len(xmssSig.GetWOTSSig())
+				sigSize += len(xmssSig.GetXMSSAUTH())
+			}
+
+			signatureSize = sigSize
+		}
+	}
+
+	// Calculate averages and standard deviations
+	keygenAvg := average(keygenTimes)
+	keygenStd := stdDev(keygenTimes)
+	signAvg := average(signTimes)
+	signStd := stdDev(signTimes)
+	verifyAvg := average(verifyTimes)
+	verifyStd := stdDev(verifyTimes)
+
+	// Store results
+	result := BenchmarkResult{
+		Algorithm:      algorithmName,
+		Type:           "Post-Quantum (SPHINCSPLUS-golang)",
+		Subtype:        "Signature",
+		KeyGenAvg:      keygenAvg,
+		KeyGenStd:      keygenStd,
+		SignAvg:        signAvg,
+		SignStd:        signStd,
+		VerifyAvg:      verifyAvg,
+		VerifyStd:      verifyStd,
+		PublicKeySize:  publicKeySize,
+		PrivateKeySize: secretKeySize,
+		SignatureSize:  signatureSize,
+	}
+
+	results = append(results, result)
+
+	// Display results
+	fmt.Printf("  Results for %s:\n", algorithmName)
+	fmt.Printf("    Key Generation: %.6fs ± %.6fs\n", keygenAvg, keygenStd)
+	fmt.Printf("    Signing:        %.6fs ± %.6fs\n", signAvg, signStd)
+	fmt.Printf("    Verification:   %.6fs ± %.6fs\n", verifyAvg, verifyStd)
+	fmt.Printf("    Public Key:     %d bytes\n", publicKeySize)
+	fmt.Printf("    Private Key:    %d bytes\n", secretKeySize)
+	fmt.Printf("    Signature:      %d bytes\n", signatureSize)
+}
+
+// Fonction pour vérifier la disponibilité de liboqs
+func checkLiboqsAvailability() bool {
+	defer func() {
+		if r := recover(); r != nil {
+			fmt.Println("liboqs library not available, skipping liboqs-go implementations")
+			return
+		}
+	}()
+
+	// Test simple qui échouerait si la bibliothèque n'est pas disponible
+	version := oqs.LiboqsVersion()
+	if version != "" {
+		fmt.Printf("\nliboqs version: %s\n", version)
+		return true
+	}
+	return false
+}
+
+// Fonction pour vérifier la disponibilité de CIRCL
+func checkCIRCLAvailability() bool {
+	var success bool = true
+	defer func() {
+		if r := recover(); r != nil {
+			fmt.Println("CIRCL library not available, skipping CIRCL implementations")
+			success = false
+		}
+	}()
+
+	// Test simple qui échouerait si la bibliothèque n'est pas disponible
+	_ = kyber768.PublicKeySize
+	fmt.Println("CIRCL library is available")
+	return success
+}
+
+// Fonction pour vérifier la disponibilité de SPHINCS+
+func checkSPHINCSPlusAvailability() bool {
+	success := true
+	defer func() {
+		if r := recover(); r != nil {
+			fmt.Println("SPHINCSPLUS-golang library not available, skipping SPHINCS+ implementation")
+			success = false
+		}
+	}()
+
+	// Test simple qui échouerait si la bibliothèque n'est pas disponible
+	_ = parameters.MakeSphincsPlusSHA256128fSimple
+	fmt.Println("SPHINCSPLUS-golang library is available")
+	return success
 }
 
 func main() {

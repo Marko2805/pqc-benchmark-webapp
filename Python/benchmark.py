@@ -785,6 +785,118 @@ def run_benchmarks():
         export_results()
     else:
         print("\nNo benchmarks completed successfully.")
+        
+def run_validation_tests():
+    """
+    Run validation tests on liboqs algorithms to ensure they function correctly
+    """
+    if not HAS_OQS:
+        print("Skipping validation tests (liboqs not available)")
+        return
+        
+    print("\n=== Validation Tests for liboqs Algorithms ===")
+    
+    # Test KEMs
+    print("\nTesting Key Encapsulation Mechanisms (KEM):")
+    kem_algs = ["Kyber512", "Kyber768", "Kyber1024"]
+    
+    for alg in kem_algs:
+        try:
+            success = True
+            
+            # Test multiple times to ensure reliability
+            for i in range(3):
+                # Initialize KEM
+                client = KeyEncapsulation(alg)
+                server = KeyEncapsulation(alg)
+                
+                # Generate keypair
+                public_key = client.generate_keypair()
+                secret_key = client.export_secret_key()
+                
+                # Encapsulation
+                ciphertext, shared_secret_server = server.encap_secret(public_key)
+                
+                # Decapsulation
+                shared_secret_client = client.decap_secret(ciphertext)
+                
+                # Verify shared secrets match
+                if shared_secret_client != shared_secret_server:
+                    print(f"  ❌ {alg}: Shared secrets don't match in run {i+1}")
+                    success = False
+                    break
+            
+            if success:
+                print(f"  ✅ {alg}: Passed KEM test (3/3 successful encapsulations)")
+                
+        except Exception as e:
+            print(f"  ❌ {alg}: Error during test: {e}")
+    
+    # Test signatures
+    print("\nTesting Digital Signature Algorithms:")
+    sig_algs = [
+        "Dilithium2", 
+        "Dilithium3", 
+        "Dilithium5",
+        "Falcon-512", 
+        "Falcon-1024",
+        "SPHINCS+-SHA2-128f-simple",
+        "SPHINCS+-SHA2-256f-simple",
+        "SPHINCS+-SHAKE-128f-simple"
+    ]
+    
+    for alg in sig_algs:
+        try:
+            success = True
+            
+            # Test multiple times to ensure reliability
+            for i in range(3):
+                # Initialize signature scheme
+                signer = Signature(alg)
+                
+                # Generate keypair
+                public_key = signer.generate_keypair()
+                secret_key = signer.export_secret_key()
+                
+                # Sign the message
+                signature = signer.sign(MESSAGE)
+                
+                # Verify the signature
+                is_valid = signer.verify(MESSAGE, signature, public_key)
+                if not is_valid:
+                    print(f"  ❌ {alg}: First signature verification failed in run {i+1}")
+                    success = False
+                    break
+                
+                # Sign the message again
+                signature2 = signer.sign(MESSAGE)
+                
+                # Verify the second signature
+                is_valid = signer.verify(MESSAGE, signature2, public_key)
+                if not is_valid:
+                    print(f"  ❌ {alg}: Second signature verification failed in run {i+1}")
+                    success = False
+                    break
+                
+                # Test with tampered message
+                tampered_message = bytearray(MESSAGE)
+                tampered_message[0] ^= 1  # Flip a bit
+                is_valid = signer.verify(bytes(tampered_message), signature, public_key)
+                if is_valid:
+                    print(f"  ❌ {alg}: Verification incorrectly succeeded with tampered message in run {i+1}")
+                    success = False
+                    break
+            
+            if success:
+                print(f"  ✅ {alg}: Passed signature test (3/3 successful sign/verify cycles)")
+                
+        except Exception as e:
+            print(f"  ❌ {alg}: Error during test: {e}")
+
 
 if __name__ == "__main__":
+    run_validation_tests()
+
+
     run_benchmarks()
+
