@@ -18,7 +18,7 @@ from quantcrypt.internal.pqa.dss_algos import (
 )
 
 # Constants
-NUM_RUNS = 5  # Number of runs for each algorithm
+NUM_RUNS = 1000  # Number of runs for each algorithm
 MESSAGE = b"Alice and Bob walk into a cryptography conference. Alice whispers to Bob, \"I just developed an unbreakable encryption scheme!\"Bob replies, \"That's great! Who did you tell?\"Alice says, \"I only told Eve.\"Bob sighs and says, \"Well, now the whole world knows.\""
 OUTPUT_DIR = ".\Python\\results"
 
