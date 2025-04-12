@@ -18,7 +18,7 @@ use oqs::kem;
 use oqs::sig;
 
 // Constants
-const NUM_RUNS: usize = 5;
+const NUM_RUNS: usize = 1000;
 const MESSAGE: &[u8] = b"Alice and Bob walk into a cryptography conference. Alice whispers to Bob, \"I just developed an unbreakable encryption scheme!\"Bob replies, \"That's great! Who did you tell?\"Alice says, \"I only told Eve.\"Bob sighs and says, \"Well, now the whole world knows.\"";
 const OUTPUT_DIR: &str = "./results";
 
@@ -157,7 +157,7 @@ fn benchmark_rsa_kem(key_size: usize) -> Result<BenchmarkResult, Box<dyn Error>>
     println!("    Decapsulation:  {:.6}s ± {:.6}s", decrypt_avg, decrypt_std);
     println!("    Public Key:     {} bytes", public_key_size);
     println!("    Private Key:    {} bytes", private_key_size);
-    println!("    Ciphertext:     {} bytes", ciphertext_size)
+    println!("    Ciphertext:     {} bytes", ciphertext_size);
     
     Ok(result)
 }
@@ -714,7 +714,7 @@ fn benchmark_pq_sig(sig_name: &str) -> Result<BenchmarkResult, Box<dyn Error>> {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    println!("Number of runs per algorithm: {}", NUM_RUNS)
+    println!("Number of runs per algorithm: {}", NUM_RUNS);
 
     let mut results = Vec::new();
     
