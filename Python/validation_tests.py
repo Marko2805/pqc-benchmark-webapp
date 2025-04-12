@@ -1,6 +1,7 @@
 # validation_tests.py
 import sys
 import time
+import oqs
 
 try:
     from oqs import KeyEncapsulation, Signature
@@ -29,8 +30,10 @@ def run_validation_tests():
     print("\nTesting Key Encapsulation Mechanisms (KEM):")
     
     # Get all enabled KEM mechanisms
-    
-    kem_algs = ["Kyber512", "Kyber768", "Kyber1024"]
+    print("  • Available KEM algorithms:")
+    print(oqs.get_enabled_kem_mechanisms())
+    print(oqs.get_enabled_sig_mechanisms()) 
+    kem_algs = ["ML-KEM-512", "ML-KEM-768", "ML-KEM-1024"]
     
     for alg in kem_algs:
         print(f"\nTesting {alg}:")
@@ -106,12 +109,13 @@ def run_validation_tests():
     
     # Test signatures
     print("\nTesting Digital Signature Algorithms:")
+
     
     # Get all enabled signature mechanisms
     sig_algs = [
-        "Dilithium2", 
-        "Dilithium3", 
-        "Dilithium5",
+        "ML-DSA-44", 
+        "ML-DSA-65", 
+        "ML-DSA-87",
         "Falcon-512", 
         "Falcon-1024",
         "SPHINCS+-SHA2-128f-simple",
@@ -188,7 +192,7 @@ def run_long_term_tests(duration_secs=60):
     
     # Get all enabled KEM mechanisms
     
-    kem_algs = ["Kyber512", "Kyber768", "Kyber1024"]
+    kem_algs = ["ML-KEM-512", "ML-KEM-768", "ML-KEM-1024"]
     
     # Adjust time per algorithm based on total count
     time_per_kem = duration_secs / len(kem_algs)
@@ -235,12 +239,12 @@ def run_long_term_tests(duration_secs=60):
     
     # Signature long-term tests
     print("\nRunning long-term signature tests...")
-    
+    oqs.get_enabled_kem_mechanisms()
     # Get all enabled signature mechanisms
     sig_algs = [
-        "Dilithium2", 
-        "Dilithium3", 
-        "Dilithium5",
+        "ML-DSA-44", 
+        "ML-DSA-65", 
+        "ML-DSA-87",
         "Falcon-512", 
         "Falcon-1024",
         "SPHINCS+-SHA2-128f-simple",

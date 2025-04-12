@@ -168,9 +168,9 @@ def run_benchmarks():
     
     # Define algorithms to benchmark
     kem_algorithms = [
-        (MLKEM_512, "Kyber512"),
-        (MLKEM_768, "Kyber768"),
-        (MLKEM_1024, "Kyber1024")
+        (MLKEM_512, "ML-KEM-512"),
+        (MLKEM_768, "ML-KEM-768"),
+        (MLKEM_1024, "ML-KEM-1024")
     ]
     
     dss_algorithms = [

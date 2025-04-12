@@ -3,8 +3,8 @@ package main
 import (
 	"bytes"
 	"crypto"
+	"crypto/ecdh"
 	"crypto/ed25519"
-	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -23,13 +23,13 @@ import (
 
 	// CIRCL pour ML-KEM et ML-DSA
 	"github.com/cloudflare/circl/kem"
-	"github.com/cloudflare/circl/kem/kyber/kyber1024"
-	"github.com/cloudflare/circl/kem/kyber/kyber512"
-	"github.com/cloudflare/circl/kem/kyber/kyber768"
+	"github.com/cloudflare/circl/kem/mlkem/mlkem1024"
+	"github.com/cloudflare/circl/kem/mlkem/mlkem512"
+	"github.com/cloudflare/circl/kem/mlkem/mlkem768"
 	"github.com/cloudflare/circl/sign"
-	"github.com/cloudflare/circl/sign/dilithium/mode2"
-	"github.com/cloudflare/circl/sign/dilithium/mode3"
-	"github.com/cloudflare/circl/sign/dilithium/mode5"
+	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
+	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
+	"github.com/cloudflare/circl/sign/mldsa/mldsa87"
 
 	// SPHINCS+ (kasperdi/SPHINCSPLUS-golang)
 	"github.com/kasperdi/SPHINCSPLUS-golang/parameters"
@@ -454,8 +454,8 @@ func runBenchmarks() {
 	benchmarkRSAKEM(4096)
 
 	// ECDH
-	benchmarkECDH(elliptic.P256(), "P256")
-	benchmarkECDH(elliptic.P384(), "P384")
+	benchmarkECDH("P256")
+	benchmarkECDH("P384")
 
 	// Classical signatures
 	fmt.Println("\n--- Classical Digital Signature Algorithms ---")
@@ -490,9 +490,9 @@ func runBenchmarks() {
 		// Signatures
 		fmt.Println("\n--- Post-Quantum Digital Signature Algorithms ---")
 		sigAlgs := []string{
-			"ML-DSA-44", // Dilithium2
-			"ML-DSA-65", // Dilithium3
-			"ML-DSA-87", // Dilithium5
+			"ML-DSA-44",
+			"ML-DSA-65",
+			"ML-DSA-87",
 			"Falcon-512",
 			"Falcon-1024",
 			"SPHINCS+-SHA2-128f-simple",
@@ -806,85 +806,101 @@ func benchmarkRSAPSS(keySize int) {
 }
 
 // Benchmark ECDH for key exchange
-func benchmarkECDH(curve elliptic.Curve, curveName string) {
+func benchmarkECDH(curveName string) {
 	algorithmName := fmt.Sprintf("ECDH-%s", curveName)
 	fmt.Printf("\nBenchmarking %s...\n", algorithmName)
 
-	// Variables to store times
+	// Variables pour stocker les temps
 	keygenTimes := make([]float64, NUM_RUNS)
 	exchangeTimes := make([]float64, NUM_RUNS)
 
 	var privateKeySize, publicKeySize int
 
+	// Déterminer la courbe ECDH à utiliser
+	var ecdhCurve ecdh.Curve
+	switch curveName {
+	case "P256":
+		ecdhCurve = ecdh.P256()
+	case "P384":
+		ecdhCurve = ecdh.P384()
+	case "P521":
+		ecdhCurve = ecdh.P521()
+	default:
+		log.Fatalf("Courbe ECDH non supportée: %s", curveName)
+	}
+
 	for i := 0; i < NUM_RUNS; i++ {
 		fmt.Printf("  Run %d/%d...\n", i+1, NUM_RUNS)
 
-		// Key generation for Alice
+		// Génération de clé pour Alice
 		start := time.Now()
-		privateKeyAlice, x, y, err := elliptic.GenerateKey(curve, rand.Reader)
+		privateKeyAlice, err := ecdhCurve.GenerateKey(rand.Reader)
 		if err != nil {
-			log.Fatalf("Error generating EC key for Alice: %v", err)
+			log.Fatalf("Erreur lors de la génération de clé EC pour Alice: %v", err)
 		}
-		publicKeyAlice := elliptic.Marshal(curve, x, y)
+		publicKeyAlice := privateKeyAlice.PublicKey()
 		keygenTimeAlice := time.Since(start).Seconds()
 
-		// Key generation for Bob
+		// Génération de clé pour Bob
 		start = time.Now()
-		privateKeyBob, x, y, err := elliptic.GenerateKey(curve, rand.Reader)
+		privateKeyBob, err := ecdhCurve.GenerateKey(rand.Reader)
 		if err != nil {
-			log.Fatalf("Error generating EC key for Bob: %v", err)
+			log.Fatalf("Erreur lors de la génération de clé EC pour Bob: %v", err)
 		}
-		publicKeyBob := elliptic.Marshal(curve, x, y)
+		publicKeyBob := privateKeyBob.PublicKey()
 		keygenTimeBob := time.Since(start).Seconds()
 
-		keygenTimes[i] = (keygenTimeAlice + keygenTimeBob) / 2 // Average of both
+		keygenTimes[i] = (keygenTimeAlice + keygenTimeBob) / 2 // Moyenne des deux
 
-		// Key exchange (Alice)
+		// Échange de clé (Alice)
 		start = time.Now()
-		x1, y1 := elliptic.Unmarshal(curve, publicKeyBob)
-		if x1 == nil {
-			log.Fatal("Error unmarshalling Bob's public key")
+		sharedSecretAlice, err := privateKeyAlice.ECDH(publicKeyBob)
+		if err != nil {
+			log.Fatalf("Erreur lors de l'échange ECDH par Alice: %v", err)
 		}
-		sharedKeyAlice, _ := curve.ScalarMult(x1, y1, privateKeyAlice)
 		exchangeTimeAlice := time.Since(start).Seconds()
 
-		// Key exchange (Bob)
+		// Échange de clé (Bob)
 		start = time.Now()
-		x2, y2 := elliptic.Unmarshal(curve, publicKeyAlice)
-		if x2 == nil {
-			log.Fatal("Error unmarshalling Alice's public key")
+		sharedSecretBob, err := privateKeyBob.ECDH(publicKeyAlice)
+		if err != nil {
+			log.Fatalf("Erreur lors de l'échange ECDH par Bob: %v", err)
 		}
-		sharedKeyBob, _ := curve.ScalarMult(x2, y2, privateKeyBob)
 		exchangeTimeBob := time.Since(start).Seconds()
 
-		exchangeTimes[i] = (exchangeTimeAlice + exchangeTimeBob) / 2 // Average of both
+		exchangeTimes[i] = (exchangeTimeAlice + exchangeTimeBob) / 2 // Moyenne des deux
 
-		// Verify that the shared keys are identical
-		if sharedKeyAlice.Cmp(sharedKeyBob) != 0 {
-			log.Fatal("ECDH key exchange failed! Shared keys don't match")
+		// Vérifier que les secrets partagés sont identiques
+		if !bytes.Equal(sharedSecretAlice, sharedSecretBob) {
+			log.Fatal("Échec de l'échange de clés ECDH ! Les secrets partagés ne correspondent pas")
 		}
 
-		// Get sizes (only once is enough)
 		if i == 0 {
-			privateKeySize = len(privateKeyAlice)
-			publicKeySize = len(publicKeyAlice)
+			// Pour la clé privée - utiliser Bytes() pour obtenir l'encodage de la clé
+			privateKeyBytes := privateKeyAlice.Bytes()
+
+			// Pour la clé publique - utiliser également Bytes()
+			publicKeyBytes := publicKeyAlice.Bytes()
+
+			privateKeySize = len(privateKeyBytes)
+			publicKeySize = len(publicKeyBytes)
 		}
 	}
 
-	// Calculate averages and standard deviations
+	// Calculer les moyennes et écarts-types
 	keygenAvg := average(keygenTimes)
 	keygenStd := stdDev(keygenTimes)
 	exchangeAvg := average(exchangeTimes)
 	exchangeStd := stdDev(exchangeTimes)
 
-	// Store results
+	// Stocker les résultats
 	result := BenchmarkResult{
 		Algorithm:      algorithmName,
 		Type:           "Classical",
 		Subtype:        "KEM",
 		KeyGenAvg:      keygenAvg,
 		KeyGenStd:      keygenStd,
-		EncryptAvg:     exchangeAvg, // Use exchange as equivalent to encryption
+		EncryptAvg:     exchangeAvg, // Utiliser l'échange comme équivalent au chiffrement
 		EncryptStd:     exchangeStd,
 		PublicKeySize:  publicKeySize,
 		PrivateKeySize: privateKeySize,
@@ -892,7 +908,7 @@ func benchmarkECDH(curve elliptic.Curve, curveName string) {
 
 	results = append(results, result)
 
-	// Display results
+	// Afficher les résultats
 	fmt.Printf("  Results for %s:\n", algorithmName)
 	fmt.Printf("    Key Generation: %.6fs ± %.6fs\n", keygenAvg, keygenStd)
 	fmt.Printf("    Key Exchange:   %.6fs ± %.6fs\n", exchangeAvg, exchangeStd)
@@ -993,13 +1009,13 @@ func benchmarkCIRCLKEM(kemVariant string) {
 	switch kemVariant {
 	case "ML-KEM-512":
 		algorithmName = "CIRCL-ML-KEM-512"
-		scheme = kyber512.Scheme()
+		scheme = mlkem512.Scheme()
 	case "ML-KEM-768":
 		algorithmName = "CIRCL-ML-KEM-768"
-		scheme = kyber768.Scheme()
+		scheme = mlkem768.Scheme()
 	case "ML-KEM-1024":
 		algorithmName = "CIRCL-ML-KEM-1024"
-		scheme = kyber1024.Scheme()
+		scheme = mlkem1024.Scheme()
 	default:
 		log.Fatalf("Unsupported ML-KEM variant: %s", kemVariant)
 	}
@@ -1104,14 +1120,14 @@ func benchmarkCIRCLSig(sigVariant string) {
 	// Map the variant names to CIRCL schemes
 	switch sigVariant {
 	case "ML-DSA-44":
-		algorithmName = "CIRCL-ML-DSA-44" // Dilithium2
-		scheme = mode2.Scheme()
+		algorithmName = "CIRCL-ML-DSA-44"
+		scheme = mldsa44.Scheme()
 	case "ML-DSA-65":
-		algorithmName = "CIRCL-ML-DSA-65" // Dilithium3
-		scheme = mode3.Scheme()
+		algorithmName = "CIRCL-ML-DSA-65"
+		scheme = mldsa65.Scheme()
 	case "ML-DSA-87":
-		algorithmName = "CIRCL-ML-DSA-87" // Dilithium5
-		scheme = mode5.Scheme()
+		algorithmName = "CIRCL-ML-DSA-87"
+		scheme = mldsa87.Scheme()
 	default:
 		log.Fatalf("Unsupported ML-DSA variant: %s", sigVariant)
 	}
@@ -1339,7 +1355,7 @@ func checkCIRCLAvailability() bool {
 	}()
 
 	// Test simple qui échouerait si la bibliothèque n'est pas disponible
-	_ = kyber768.PublicKeySize
+	_ = mlkem768.PublicKeySize
 	fmt.Println("CIRCL library is available")
 	return success
 }

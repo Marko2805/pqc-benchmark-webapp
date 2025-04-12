@@ -623,9 +623,9 @@ fn benchmark_pq_sig(sig_name: &str) -> Result<BenchmarkResult, Box<dyn Error>> {
     let mut verify_times = Vec::with_capacity(NUM_RUNS);
     
     let sig_algorithm = match sig_name {
-        "Dilithium2" => sig::Algorithm::Dilithium2,
-        "Dilithium3" => sig::Algorithm::Dilithium3,
-        "Dilithium5" => sig::Algorithm::Dilithium5,
+        "ML-DSA-44" => sig::Algorithm::Dilithium2,
+        "ML-DSA-65" => sig::Algorithm::Dilithium3,
+        "ML-DSA-87" => sig::Algorithm::Dilithium5,
         "Falcon-512" => sig::Algorithm::Falcon512,
         "Falcon-1024" => sig::Algorithm::Falcon1024,
         "SPHINCS+-SHA2-128f-simple" => sig::Algorithm::SphincsShake128fSimple,
@@ -778,7 +778,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     
     // KEMs
     println!("\n--- Key Encapsulation Mechanisms (KEM) ---");
-    let kem_algs = ["Kyber512", "Kyber768", "Kyber1024"];
+    let kem_algs = ["ML-KEM-512", "ML-KEM-768", "ML-KEM-1024"];  
     for alg in kem_algs.iter() {
         match benchmark_pq_kem(alg) {
             Ok(result) => results.push(result),
@@ -789,9 +789,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Signatures
     println!("\n--- Digital Signature Algorithms ---");
     let sig_algs = [
-        "Dilithium2", 
-        "Dilithium3", 
-        "Dilithium5",
+        "ML-DSA-44",   
+        "ML-DSA-65",   
+        "ML-DSA-87",
         "Falcon-512", 
         "Falcon-1024",
         "SPHINCS+-SHA2-128f-simple",

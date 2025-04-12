@@ -33,6 +33,7 @@ OUTPUT_DIR = ".\Python\\results"
 # Create output directory if it doesn't exist
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
+
 # Results storage
 results = []
 
@@ -738,7 +739,8 @@ def run_benchmarks():
         
         # KEMs
         print("\n--- Key Encapsulation Mechanisms (KEM) ---")
-        kem_algs = ["Kyber512", "Kyber768", "Kyber1024"]
+        kem_algs = ["ML-KEM-512", "ML-KEM-768", "ML-KEM-1024"]
+
         for alg in kem_algs:
             try:
                 benchmark_pq_kem(alg)
@@ -748,15 +750,15 @@ def run_benchmarks():
         # Signatures
         print("\n--- Digital Signature Algorithms ---")
         sig_algs = [
-            "Dilithium2", 
-            "Dilithium3", 
-            "Dilithium5",
+            "ML-DSA-44", 
+            "ML-DSA-65", 
+            "ML-DSA-87",
             "Falcon-512", 
             "Falcon-1024",
             "SPHINCS+-SHA2-128f-simple",
             "SPHINCS+-SHA2-256f-simple",
             "SPHINCS+-SHAKE-128f-simple"
-        ]
+    ]
         for alg in sig_algs:
             try:
                 benchmark_pq_sig(alg)
