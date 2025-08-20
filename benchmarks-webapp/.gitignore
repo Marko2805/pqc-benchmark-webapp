@@ -1,0 +1,111 @@
+# ====================================
+# BENCHMARKS WEBAPP - GITIGNORE
+# ====================================
+
+# ====== NODE.JS DEPENDENCIES ======
+# Backend dependencies
+backend/node_modules/
+backend/package-lock.json
+
+# Frontend dependencies
+frontend/node_modules/
+frontend/package-lock.json
+
+# npm logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
+
+# ====== RUST BUILD ARTIFACTS ======
+# Rust target directory (très volumineux)
+scripts/rust/target/
+scripts/rust/Cargo.lock
+
+# ====== GO BUILD ARTIFACTS ======
+# Go compiled binaries
+scripts/go/*.exe
+scripts/go/go.mod.sum
+
+# ====== BENCHMARK RESULTS ======
+# Résultats temporaires (peuvent être très volumineux)
+temp_results/
+results/
+*.csv
+*.json
+benchmark_*/
+
+# Logs de benchmarks
+*.log
+logs/
+
+# ====== UPLOADS ======
+# Fichiers uploadés par les utilisateurs
+backend/uploads/*
+!backend/uploads/.gitkeep
+
+# ====== ENVIRONMENT & SECRETS ======
+# Variables d'environnement
+.env
+.env.local
+
+# Secrets de configuration
+config/secrets.json
+*.key
+*.pem
+*.p12
+*.pfx
+
+# ====== IDE & EDITOR FILES ======
+# Visual Studio Code
+.vscode/
+*.code-workspace
+
+# IntelliJ IDEA
+.idea/
+*.iml
+*.iws
+
+# Sublime Text
+*.sublime-project
+*.sublime-workspace
+
+# Vim
+*.swp
+*.swo
+*~
+
+# Emacs
+*~
+\#*\#
+/.emacs.desktop
+/.emacs.desktop.lock
+*.elc
+auto-save-list
+tramp
+.\#*
+
+# Lock files (except for production dependencies)
+yarn.lock
+pnpm-lock.yaml
+
+# ====== KEEP IMPORTANT DIRECTORIES ======
+# Garder certains dossiers vides avec un .gitkeep
+!.gitkeep
+!backend/uploads/.gitkeep
+
+# ====== EXCEPTION: GARDER LES FICHIERS IMPORTANTS ======
+# Scripts de base à garder
+!scripts/python/webapp_runner.py
+!scripts/rust/src/main.rs
+!scripts/go/main.go
+
+# Configuration de base
+!backend/package.json
+!frontend/package.json
+!scripts/rust/Cargo.toml
+
+# Documentation
+!README.md
+!docs/
+!*.md
