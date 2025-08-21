@@ -3,7 +3,7 @@
 Enhanced Cryptographic Benchmarking Suite v2.0
 Supports both Classical and Post-Quantum algorithms
 Compatible with webapp backend - Windows Optimized Version
-CORRECTED: RSA-KEM implementation and BenchmarkResult structure
+CORRECTED: RSA-KEM implementation and BenchmarkResult structure with PrecisionTimer
 """
 
 import os
@@ -14,8 +14,11 @@ import time
 import hashlib
 import argparse
 import statistics
+import timeit
 from datetime import datetime
 from pathlib import Path
+from contextlib import contextmanager
+from typing import List, Tuple, Optional
 
 # Force UTF-8 encoding for Windows
 if sys.platform.startswith("win"):
@@ -93,93 +96,193 @@ def log_progress(message, progress=None, total=None):
             print("Log message encoding error", flush=True)
 
 
-class BenchmarkResult:
-    """Stores benchmark results for a single algorithm"""
+class PrecisionTimer:
+    """Timer haute précision pour les opérations cryptographiques rapides"""
 
-    def __init__(self, algorithm, algorithm_type="Unknown", subtype=""):
+    def __init__(self, name: str = "Timer"):
+        self.name = name
+        self.measurements: List[float] = []
+        self._min_duration = 1e-9  # 1 nanoseconde minimum
+
+    @contextmanager
+    def measure(self):
+        """Context manager pour mesurer le temps avec haute précision"""
+        start = timeit.default_timer()
+        try:
+            yield
+        finally:
+            end = timeit.default_timer()
+            duration = max(end - start, self._min_duration)
+            self.measurements.append(duration)
+
+    def add_measurement(self, duration: float):
+        """Ajouter une mesure manuelle"""
+        self.measurements.append(max(duration, self._min_duration))
+
+    def get_stats(self) -> Tuple[float, float]:
+        """Retourne (moyenne, écart-type)"""
+        if not self.measurements:
+            return 0.0, 0.0
+
+        avg = statistics.mean(self.measurements)
+
+        if len(self.measurements) > 1:
+            std = statistics.stdev(self.measurements)
+        else:
+            std = 0.0
+
+        return avg, std
+
+    def reset(self):
+        """Réinitialiser les mesures"""
+        self.measurements.clear()
+
+    def __len__(self):
+        return len(self.measurements)
+
+
+class BenchmarkResult:
+    """Classe améliorée pour stocker les résultats de benchmark avec timers précis"""
+
+    def __init__(self, algorithm: str, algorithm_type: str, subtype: str):
         self.algorithm = algorithm
         self.type = algorithm_type
         self.subtype = subtype
         self.language = "Python"
-        self.input_type = "unknown"
-        self.input_size_bytes = 0
 
-        # Timing results
-        self.keygen_times = []
-        self.sign_times = []
-        self.verify_times = []
-        self.encrypt_times = []
-        self.decrypt_times = []
+        # Timers haute précision pour chaque opération
+        self.keygen_timer = PrecisionTimer("KeyGen")
+        self.sign_timer = PrecisionTimer("Sign")
+        self.verify_timer = PrecisionTimer("Verify")
+        self.encrypt_timer = PrecisionTimer("Encrypt")
+        self.decrypt_timer = PrecisionTimer("Decrypt")
 
-        # Size results
+        # Cache pour les statistiques (calculées à la demande)
+        self._stats_cache = {}
+
+        # Tailles et métadonnées
         self.public_key_size = 0
         self.private_key_size = 0
         self.signature_size = 0
         self.ciphertext_size = 0
-        self.data_size = 0
-        # CORRECTION: Nouveaux champs pour KEM
         self.ciphertext_size_bytes = 0
         self.shared_secret_size_bytes = 0
         self.ciphertext_overhead_bytes = 0
 
-    def add_timing(self, operation, duration):
-        """Add timing measurement for an operation"""
-        if operation == "keygen":
-            self.keygen_times.append(duration)
-        elif operation == "sign":
-            self.sign_times.append(duration)
-        elif operation == "verify":
-            self.verify_times.append(duration)
-        elif operation == "encrypt":
-            self.encrypt_times.append(duration)
-        elif operation == "decrypt":
-            self.decrypt_times.append(duration)
+        # Métadonnées d'entrée
+        self.input_type = "generated"
+        self.input_size_bytes = 0
+        self.data_size = 0
 
-    def calculate_stats(self):
-        """Calculate statistics for all operations"""
-        stats = {}
+    def add_timing(self, operation: str, duration: float):
+        """Ajouter une mesure de temps pour une opération"""
+        timer = getattr(self, f"{operation}_timer", None)
+        if timer:
+            timer.add_measurement(duration)
+            # Invalider le cache
+            self._stats_cache.clear()
 
-        for op, times in [
-            ("keygen", self.keygen_times),
-            ("sign", self.sign_times),
-            ("verify", self.verify_times),
-            ("encrypt", self.encrypt_times),
-            ("decrypt", self.decrypt_times),
-        ]:
-            if times:
-                stats[f"{op}_avg"] = statistics.mean(times)
-                stats[f"{op}_std"] = statistics.stdev(times) if len(times) > 1 else 0.0
+    def _get_timer_stats(self, operation: str) -> Tuple[float, float]:
+        """Obtenir les stats d'un timer avec cache"""
+        cache_key = f"{operation}_stats"
+        if cache_key not in self._stats_cache:
+            timer = getattr(self, f"{operation}_timer", None)
+            if timer:
+                self._stats_cache[cache_key] = timer.get_stats()
             else:
-                stats[f"{op}_avg"] = None
-                stats[f"{op}_std"] = None
+                self._stats_cache[cache_key] = (0.0, 0.0)
+        return self._stats_cache[cache_key]
 
-        return stats
+    # Properties pour compatibilité avec l'ancien code
+    @property
+    def keygen_avg(self) -> float:
+        return self._get_timer_stats("keygen")[0]
+
+    @property
+    def keygen_std(self) -> float:
+        return self._get_timer_stats("keygen")[1]
+
+    @property
+    def sign_avg(self) -> float:
+        return self._get_timer_stats("sign")[0]
+
+    @property
+    def sign_std(self) -> float:
+        return self._get_timer_stats("sign")[1]
+
+    @property
+    def verify_avg(self) -> float:
+        return self._get_timer_stats("verify")[0]
+
+    @property
+    def verify_std(self) -> float:
+        return self._get_timer_stats("verify")[1]
+
+    @property
+    def encrypt_avg(self) -> float:
+        return self._get_timer_stats("encrypt")[0]
+
+    @property
+    def encrypt_std(self) -> float:
+        return self._get_timer_stats("encrypt")[1]
+
+    @property
+    def decrypt_avg(self) -> float:
+        return self._get_timer_stats("decrypt")[0]
+
+    @property
+    def decrypt_std(self) -> float:
+        return self._get_timer_stats("decrypt")[1]
+
+    def to_dict(self) -> dict:
+        """Convertir en dictionnaire pour export CSV/JSON"""
+        return {
+            "algorithm": self.algorithm,
+            "type": self.type,
+            "subtype": self.subtype,
+            "language": self.language,
+            "input_type": self.input_type,
+            "input_size_bytes": self.input_size_bytes,
+            "data_size": self.data_size,
+            "keygen_avg": self.keygen_avg,
+            "keygen_std": self.keygen_std,
+            "sign_avg": self.sign_avg,
+            "sign_std": self.sign_std,
+            "verify_avg": self.verify_avg,
+            "verify_std": self.verify_std,
+            "encrypt_avg": self.encrypt_avg,
+            "encrypt_std": self.encrypt_std,
+            "decrypt_avg": self.decrypt_avg,
+            "decrypt_std": self.decrypt_std,
+            "public_key_size": self.public_key_size,
+            "private_key_size": self.private_key_size,
+            "signature_size": self.signature_size,
+            "ciphertext_size": self.ciphertext_size,
+            "ciphertext_size_bytes": self.ciphertext_size_bytes,
+            "shared_secret_size_bytes": self.shared_secret_size_bytes,
+            "ciphertext_overhead_bytes": self.ciphertext_overhead_bytes,
+        }
 
     def display_results(self):
         """Display formatted results"""
-        stats = self.calculate_stats()
-
         log_progress(f"Results for {self.algorithm}:")
 
         if self.subtype == "KEM":
             if self.data_size > 0:
                 log_progress(f"    Data size:      {self.data_size} bytes")
             log_progress(
-                f"    Key Generation: {stats['keygen_avg']:.6f}s +/- {stats['keygen_std']:.6f}s"
+                f"    Key Generation: {self.keygen_avg:.6f}s +/- {self.keygen_std:.6f}s"
             )
             log_progress(
-                f"    Encapsulation:  {stats['encrypt_avg']:.6f}s +/- {stats['encrypt_std']:.6f}s"
+                f"    Encapsulation:  {self.encrypt_avg:.6f}s +/- {self.encrypt_std:.6f}s"
             )
             log_progress(
-                f"    Decapsulation:  {stats['decrypt_avg']:.6f}s +/- {stats['decrypt_std']:.6f}s"
+                f"    Decapsulation:  {self.decrypt_avg:.6f}s +/- {self.decrypt_std:.6f}s"
             )
             log_progress(f"    Public Key:     {self.public_key_size} bytes")
             log_progress(f"    Private Key:    {self.private_key_size} bytes")
             log_progress(f"    Ciphertext:     {self.ciphertext_size} bytes")
-            if (
-                hasattr(self, "shared_secret_size_bytes")
-                and self.shared_secret_size_bytes > 0
-            ):
+            if self.shared_secret_size_bytes > 0:
                 log_progress(
                     f"    Shared Secret:  {self.shared_secret_size_bytes} bytes"
                 )
@@ -189,17 +292,19 @@ class BenchmarkResult:
         else:  # Signature
             log_progress(f"    Data signed:    {self.input_size_bytes} bytes")
             log_progress(
-                f"    Key Generation: {stats['keygen_avg']:.6f}s +/- {stats['keygen_std']:.6f}s"
+                f"    Key Generation: {self.keygen_avg:.6f}s +/- {self.keygen_std:.6f}s"
             )
             log_progress(
-                f"    Signing:        {stats['sign_avg']:.6f}s +/- {stats['sign_std']:.6f}s"
+                f"    Signing:        {self.sign_avg:.6f}s +/- {self.sign_std:.6f}s"
             )
             log_progress(
-                f"    Verification:   {stats['verify_avg']:.6f}s +/- {stats['verify_std']:.6f}s"
+                f"    Verification:   {self.verify_avg:.6f}s +/- {self.verify_std:.6f}s"
             )
             log_progress(f"    Public Key:     {self.public_key_size} bytes")
             log_progress(f"    Private Key:    {self.private_key_size} bytes")
             log_progress(f"    Signature:      {self.signature_size} bytes")
+
+        log_progress("")
 
 
 class InputManager:
@@ -344,13 +449,14 @@ def parse_algorithms(algorithms_str):
 
 
 def benchmark_rsa_kem(key_size, num_runs, input_manager):
-    """Benchmark RSA-KEM (corrected implementation)"""
+    """Benchmark RSA-KEM avec mesures précises (corrected implementation)"""
 
     from cryptography.hazmat.primitives.asymmetric import padding
     from cryptography.hazmat.primitives import serialization
     import os
 
-    result = BenchmarkResult(f"RSA-KEM-{key_size}", "Classical", "KEM")
+    algorithm_name = f"RSA-KEM-{key_size}"
+    result = BenchmarkResult(algorithm_name, "Classical", "KEM")
     result.input_type = input_manager.source_type
     result.input_size_bytes = input_manager.size_bytes
 
@@ -359,289 +465,326 @@ def benchmark_rsa_kem(key_size, num_runs, input_manager):
     result.shared_secret_size_bytes = shared_secret_size
     result.data_size = shared_secret_size
 
-    log_progress(f"Benchmarking KEM: RSA-KEM-{key_size}")
+    log_progress(f"Benchmarking KEM: {algorithm_name}")
     log_progress(f"  Using shared secret size: {shared_secret_size} bytes")
 
-    for run in range(num_runs):
-        log_progress("")
+    try:
+        for run in range(num_runs):
+            log_progress("")
 
-        # Key Generation
-        start_time = time.time()
-        private_key = rsa.generate_private_key(public_exponent=65537, key_size=key_size)
-        public_key = private_key.public_key()
-        result.add_timing("keygen", time.time() - start_time)
+            # Key Generation avec timer précis
+            with result.keygen_timer.measure():
+                private_key = rsa.generate_private_key(
+                    public_exponent=65537, key_size=key_size
+                )
+                public_key = private_key.public_key()
 
-        # Calculate key sizes on first run
-        if run == 0:
-            private_pem = private_key.private_bytes(
-                encoding=serialization.Encoding.PEM,
-                format=serialization.PrivateFormat.PKCS8,
-                encryption_algorithm=serialization.NoEncryption(),
-            )
-            public_pem = public_key.public_bytes(
-                encoding=serialization.Encoding.PEM,
-                format=serialization.PublicFormat.SubjectPublicKeyInfo,
-            )
-            result.private_key_size = len(private_pem)
-            result.public_key_size = len(public_pem)
+            # Calculate key sizes on first run
+            if run == 0:
+                try:
+                    private_pem = private_key.private_bytes(
+                        encoding=serialization.Encoding.PEM,
+                        format=serialization.PrivateFormat.PKCS8,
+                        encryption_algorithm=serialization.NoEncryption(),
+                    )
+                    public_pem = public_key.public_bytes(
+                        encoding=serialization.Encoding.PEM,
+                        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+                    )
+                    result.private_key_size = len(private_pem)
+                    result.public_key_size = len(public_pem)
+                except Exception as e:
+                    log_progress(f"Warning: Could not calculate RSA-KEM key sizes: {e}")
+                    result.private_key_size = key_size // 8 * 5
+                    result.public_key_size = key_size // 8
 
-        # KEM Encapsulation: Generate random 32-byte key and encrypt it
-        shared_secret = os.urandom(shared_secret_size)
+            # Generate random shared secret
+            shared_secret = os.urandom(shared_secret_size)
 
-        start_time = time.time()
-        ciphertext = public_key.encrypt(
-            shared_secret,
-            padding.OAEP(
-                mgf=padding.MGF1(algorithm=hashes.SHA256()),
-                algorithm=hashes.SHA256(),
-                label=None,
-            ),
-        )
-        result.add_timing("encrypt", time.time() - start_time)
+            # Encapsulation (encryption) avec timer précis
+            with result.encrypt_timer.measure():
+                ciphertext = public_key.encrypt(
+                    shared_secret,
+                    padding.OAEP(
+                        mgf=padding.MGF1(algorithm=hashes.SHA256()),
+                        algorithm=hashes.SHA256(),
+                        label=None,
+                    ),
+                )
 
-        # Calculate ciphertext sizes on first run
-        if run == 0:
-            result.ciphertext_size = len(ciphertext)
-            result.ciphertext_size_bytes = len(ciphertext)
-            result.ciphertext_overhead_bytes = len(ciphertext) - shared_secret_size
+            if run == 0:
+                result.ciphertext_size = len(ciphertext)
+                result.ciphertext_size_bytes = len(ciphertext)
+                result.ciphertext_overhead_bytes = len(ciphertext) - shared_secret_size
 
-        # KEM Decapsulation
-        start_time = time.time()
-        decrypted_secret = private_key.decrypt(
-            ciphertext,
-            padding.OAEP(
-                mgf=padding.MGF1(algorithm=hashes.SHA256()),
-                algorithm=hashes.SHA256(),
-                label=None,
-            ),
-        )
-        result.add_timing("decrypt", time.time() - start_time)
+            # Decapsulation (decryption) avec timer précis
+            with result.decrypt_timer.measure():
+                decrypted_secret = private_key.decrypt(
+                    ciphertext,
+                    padding.OAEP(
+                        mgf=padding.MGF1(algorithm=hashes.SHA256()),
+                        algorithm=hashes.SHA256(),
+                        label=None,
+                    ),
+                )
 
-        # Verify shared secret
-        if shared_secret != decrypted_secret:
-            log_progress(f"Error: RSA-KEM shared secret mismatch!")
-            continue
+            # Verify shared secret
+            if shared_secret != decrypted_secret:
+                raise ValueError(f"RSA-KEM-{key_size} shared secret mismatch!")
 
+    except Exception as e:
+        log_progress(f"Error benchmarking {algorithm_name}: {str(e)}")
+        return None
+
+    # Affichage des résultats
     result.display_results()
     return result
 
 
 def benchmark_rsa_pss(key_size, num_runs, input_manager):
-    """Benchmark RSA-PSS Digital Signature"""
-    result = BenchmarkResult(f"RSA-PSS-{key_size}", "Classical", "Signature")
+    """Benchmark RSA-PSS avec mesures précises"""
+
+    algorithm_name = f"RSA-PSS-{key_size}"
+    result = BenchmarkResult(algorithm_name, "Classical", "Signature")
     result.input_type = input_manager.source_type
     result.input_size_bytes = input_manager.size_bytes
+    result.data_size = input_manager.size_bytes
 
-    log_progress(f"\nBenchmarking Signature: RSA-PSS-{key_size}")
+    log_progress(f"Benchmarking Signature: {algorithm_name}")
 
-    for run in range(num_runs):
-        log_progress("", run + 1, num_runs)
+    try:
+        for run in range(num_runs):
+            log_progress("")
 
-        try:
-            # Key generation
-            start = time.time()
-            private_key = rsa.generate_private_key(
-                public_exponent=65537, key_size=key_size, backend=default_backend()
-            )
-            public_key = private_key.public_key()
-            result.add_timing("keygen", time.time() - start)
+            # Key Generation avec timer précis
+            with result.keygen_timer.measure():
+                private_key = rsa.generate_private_key(
+                    public_exponent=65537, key_size=key_size
+                )
+                public_key = private_key.public_key()
 
-            # Get key sizes (first successful run)
+            # Calculate key sizes on first run
             if run == 0:
-                private_bytes = private_key.private_bytes(
-                    encoding=serialization.Encoding.DER,
-                    format=serialization.PrivateFormat.PKCS8,
-                    encryption_algorithm=serialization.NoEncryption(),
-                )
-                public_bytes = public_key.public_bytes(
-                    encoding=serialization.Encoding.DER,
-                    format=serialization.PublicFormat.SubjectPublicKeyInfo,
-                )
-                result.private_key_size = len(private_bytes)
-                result.public_key_size = len(public_bytes)
+                try:
+                    private_pem = private_key.private_bytes(
+                        encoding=serialization.Encoding.PEM,
+                        format=serialization.PrivateFormat.PKCS8,
+                        encryption_algorithm=serialization.NoEncryption(),
+                    )
+                    public_pem = public_key.public_bytes(
+                        encoding=serialization.Encoding.PEM,
+                        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+                    )
+                    result.private_key_size = len(private_pem)
+                    result.public_key_size = len(public_pem)
+                except Exception as e:
+                    log_progress(f"Warning: Could not calculate RSA key sizes: {e}")
+                    # Estimation approximative
+                    result.private_key_size = key_size // 8 * 5  # Estimation
+                    result.public_key_size = key_size // 8
 
-            # Signing
-            start = time.time()
-            signature = private_key.sign(
-                input_manager.data,
-                padding.PSS(
-                    mgf=padding.MGF1(hashes.SHA256()),
-                    salt_length=padding.PSS.MAX_LENGTH,
-                ),
-                hashes.SHA256(),
-            )
-            result.add_timing("sign", time.time() - start)
-
-            # Verification
-            start = time.time()
-            public_key.verify(
-                signature,
-                input_manager.data,
-                padding.PSS(
-                    mgf=padding.MGF1(hashes.SHA256()),
-                    salt_length=padding.PSS.MAX_LENGTH,
-                ),
-                hashes.SHA256(),
-            )
-            result.add_timing("verify", time.time() - start)
+            # Signing avec timer précis
+            with result.sign_timer.measure():
+                signature = private_key.sign(
+                    input_manager.data,
+                    padding.PSS(
+                        mgf=padding.MGF1(hashes.SHA256()),
+                        salt_length=padding.PSS.MAX_LENGTH,
+                    ),
+                    hashes.SHA256(),
+                )
 
             if run == 0:
                 result.signature_size = len(signature)
-                # For signatures, KEM fields should be 0
-                result.ciphertext_size_bytes = 0
-                result.shared_secret_size_bytes = 0
-                result.ciphertext_overhead_bytes = 0
 
-        except Exception as e:
-            log_progress(f"Error in run {run + 1}: {str(e)}")
-            continue
+            # Verification avec timer précis
+            with result.verify_timer.measure():
+                try:
+                    public_key.verify(
+                        signature,
+                        input_manager.data,
+                        padding.PSS(
+                            mgf=padding.MGF1(hashes.SHA256()),
+                            salt_length=padding.PSS.MAX_LENGTH,
+                        ),
+                        hashes.SHA256(),
+                    )
+                    verification_success = True
+                except Exception:
+                    verification_success = False
 
+            if not verification_success:
+                raise ValueError(f"RSA-PSS-{key_size} signature verification failed!")
+
+    except Exception as e:
+        log_progress(f"Error benchmarking {algorithm_name}: {str(e)}")
+        return None
+
+    # Affichage des résultats
     result.display_results()
     return result
 
 
 def benchmark_ed25519(num_runs, input_manager):
-    """Benchmark Ed25519 Digital Signature"""
+    """Benchmark Ed25519 avec mesures précises"""
+
     result = BenchmarkResult("Ed25519", "Classical", "Signature")
     result.input_type = input_manager.source_type
     result.input_size_bytes = input_manager.size_bytes
+    result.data_size = input_manager.size_bytes
 
-    log_progress(f"\nBenchmarking Signature: Ed25519")
+    log_progress("Benchmarking Signature: Ed25519")
 
-    for run in range(num_runs):
-        log_progress("", run + 1, num_runs)
+    try:
+        for run in range(num_runs):
+            # Key Generation avec timer précis
+            with result.keygen_timer.measure():
+                private_key = ed25519.Ed25519PrivateKey.generate()
+                public_key = private_key.public_key()
 
-        try:
-            # Key generation
-            start = time.time()
-            private_key = ed25519.Ed25519PrivateKey.generate()
-            public_key = private_key.public_key()
-            result.add_timing("keygen", time.time() - start)
-
-            # Get key sizes (first successful run)
+            # Calculer les tailles (une seule fois)
             if run == 0:
-                private_bytes = private_key.private_bytes(
-                    encoding=serialization.Encoding.Raw,
-                    format=serialization.PrivateFormat.Raw,
-                    encryption_algorithm=serialization.NoEncryption(),
-                )
-                public_bytes = public_key.public_bytes(
-                    encoding=serialization.Encoding.Raw,
-                    format=serialization.PublicFormat.Raw,
-                )
-                result.private_key_size = len(private_bytes)
-                result.public_key_size = len(public_bytes)
+                try:
+                    private_raw = private_key.private_bytes(
+                        encoding=serialization.Encoding.Raw,
+                        format=serialization.PrivateFormat.Raw,
+                        encryption_algorithm=serialization.NoEncryption(),
+                    )
+                    public_raw = public_key.public_bytes(
+                        encoding=serialization.Encoding.Raw,
+                        format=serialization.PublicFormat.Raw,
+                    )
+                    result.private_key_size = len(private_raw)
+                    result.public_key_size = len(public_raw)
+                except Exception as e:
+                    log_progress(f"Warning: Could not get Ed25519 raw key sizes: {e}")
+                    # Utiliser les tailles standard Ed25519
+                    result.private_key_size = 32
+                    result.public_key_size = 32
 
-            # Signing
-            start = time.time()
-            signature = private_key.sign(input_manager.data)
-            result.add_timing("sign", time.time() - start)
-
-            # Verification
-            start = time.time()
-            public_key.verify(signature, input_manager.data)
-            result.add_timing("verify", time.time() - start)
+            # Signing avec timer précis
+            with result.sign_timer.measure():
+                signature = private_key.sign(input_manager.data)
 
             if run == 0:
                 result.signature_size = len(signature)
-                # For signatures, KEM fields should be 0
-                result.ciphertext_size_bytes = 0
-                result.shared_secret_size_bytes = 0
-                result.ciphertext_overhead_bytes = 0
 
-        except Exception as e:
-            log_progress(f"Error in run {run + 1}: {str(e)}")
-            continue
+            # Verification avec timer précis
+            with result.verify_timer.measure():
+                try:
+                    public_key.verify(signature, input_manager.data)
+                    verification_success = True
+                except Exception:
+                    verification_success = False
 
+            if not verification_success:
+                raise ValueError("Ed25519 signature verification failed!")
+
+    except Exception as e:
+        log_progress(f"Error benchmarking Ed25519: {str(e)}")
+        return None
+
+    # Affichage des résultats
     result.display_results()
     return result
 
 
 def benchmark_ecdh(curve_name, num_runs, input_manager):
-    """Benchmark ECDH Key Exchange"""
-    result = BenchmarkResult(f"ECDH-{curve_name}", "Classical", "KEM")
+    """Benchmark ECDH Key Exchange (VERSION CORRIGÉE)"""
+
+    algorithm_name = f"ECDH-{curve_name.upper()}"
+    result = BenchmarkResult(algorithm_name, "Classical", "KeyExchange")
     result.input_type = input_manager.source_type
     result.input_size_bytes = input_manager.size_bytes
 
-    log_progress(f"\nBenchmarking Key Exchange: ECDH-{curve_name}")
+    log_progress(f"Benchmarking Key Exchange: {algorithm_name}")
 
-    # Map curve names to curve objects
+    # Curve mapping
     curve_map = {
-        "SECP256R1": ec.SECP256R1(),
-        "SECP384R1": ec.SECP384R1(),
-        "SECP521R1": ec.SECP521R1(),
+        "secp256r1": ec.SECP256R1(),
+        "secp384r1": ec.SECP384R1(),
+        "secp521r1": ec.SECP521R1(),
     }
 
-    if curve_name not in curve_map:
-        log_progress(f"Error: Unsupported curve {curve_name}")
+    if curve_name.lower() not in curve_map:
+        log_progress(f"Unsupported curve: {curve_name}")
         return None
 
-    curve = curve_map[curve_name]
+    curve = curve_map[curve_name.lower()]
 
-    for run in range(num_runs):
-        log_progress("", run + 1, num_runs)
+    try:
+        for run in range(num_runs):
+            log_progress("")
 
-        try:
-            # Key generation for Alice
-            start = time.time()
-            private_key_alice = ec.generate_private_key(curve, default_backend())
-            public_key_alice = private_key_alice.public_key()
-            keygen_time_alice = time.time() - start
+            # Alice generates key pair avec timer précis
+            with result.keygen_timer.measure():
+                alice_private_key = ec.generate_private_key(curve)
+                alice_public_key = alice_private_key.public_key()
 
-            # Key generation for Bob
-            start = time.time()
-            private_key_bob = ec.generate_private_key(curve, default_backend())
-            public_key_bob = private_key_bob.public_key()
-            keygen_time_bob = time.time() - start
+            # Bob generates key pair
+            bob_private_key = ec.generate_private_key(curve)
+            bob_public_key = bob_private_key.public_key()
 
-            # Average keygen time
-            result.add_timing("keygen", (keygen_time_alice + keygen_time_bob) / 2)
-
-            # Get key sizes (first successful run)
+            # Key sizes (calculate once)
             if run == 0:
-                private_bytes = private_key_alice.private_bytes(
-                    encoding=serialization.Encoding.DER,
-                    format=serialization.PrivateFormat.PKCS8,
-                    encryption_algorithm=serialization.NoEncryption(),
-                )
-                public_bytes = public_key_alice.public_bytes(
-                    encoding=serialization.Encoding.DER,
-                    format=serialization.PublicFormat.SubjectPublicKeyInfo,
-                )
-                result.private_key_size = len(private_bytes)
-                result.public_key_size = len(public_bytes)
+                # Get key sizes avec gestion d'erreurs
+                try:
+                    alice_public_pem = alice_public_key.public_bytes(
+                        encoding=serialization.Encoding.PEM,
+                        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+                    )
+                    alice_private_pem = alice_private_key.private_bytes(
+                        encoding=serialization.Encoding.PEM,
+                        format=serialization.PrivateFormat.PKCS8,
+                        encryption_algorithm=serialization.NoEncryption(),
+                    )
+                    result.public_key_size = len(alice_public_pem)
+                    result.private_key_size = len(alice_private_pem)
+                except Exception as e:
+                    log_progress(f"Warning: Could not calculate key sizes: {e}")
+                    result.public_key_size = 0
+                    result.private_key_size = 0
 
-            # Key exchange (Alice)
-            start = time.time()
-            shared_secret_alice = private_key_alice.exchange(ec.ECDH(), public_key_bob)
-            exchange_time_alice = time.time() - start
+            # Alice computes shared secret avec timer précis
+            with result.encrypt_timer.measure():
+                alice_shared_key = alice_private_key.exchange(ec.ECDH(), bob_public_key)
 
-            # Key exchange (Bob)
-            start = time.time()
-            shared_secret_bob = private_key_bob.exchange(ec.ECDH(), public_key_alice)
-            exchange_time_bob = time.time() - start
-
-            # Average exchange time
-            result.add_timing("encrypt", (exchange_time_alice + exchange_time_bob) / 2)
+            # Bob computes shared secret avec timer précis
+            with result.decrypt_timer.measure():
+                bob_shared_key = bob_private_key.exchange(ec.ECDH(), alice_public_key)
 
             # Verify shared secrets match
-            if shared_secret_alice != shared_secret_bob:
-                log_progress(f"Error in run {run + 1}: Shared secrets don't match")
-                continue
+            if alice_shared_key != bob_shared_key:
+                raise ValueError("ECDH shared secrets don't match!")
 
+            # Set shared secret size
             if run == 0:
-                shared_secret_size = len(shared_secret_alice)
-                result.shared_secret_size_bytes = shared_secret_size
-                result.ciphertext_size_bytes = (
-                    shared_secret_size  # For ECDH, shared secret is the "ciphertext"
-                )
-                result.ciphertext_overhead_bytes = 0  # No overhead for ECDH
+                result.shared_secret_size_bytes = len(alice_shared_key)
+                result.data_size = len(alice_shared_key)
 
-        except Exception as e:
-            log_progress(f"Error in run {run + 1}: {str(e)}")
-            continue
+        # ✅ CORRECTION: Affichage sécurisé des résultats
+        log_progress(f"Results for {algorithm_name}:")
+        log_progress(
+            f"    Key Generation: {result.keygen_avg:.6f}s +/- {result.keygen_std:.6f}s"
+        )
+        log_progress(
+            f"    ECDH Operation: {result.encrypt_avg:.6f}s +/- {result.encrypt_std:.6f}s"
+        )
 
-    result.display_results()
+        # Afficher les tailles seulement si disponibles
+        if result.public_key_size > 0:
+            log_progress(f"    Public Key:     {result.public_key_size} bytes")
+        if result.private_key_size > 0:
+            log_progress(f"    Private Key:    {result.private_key_size} bytes")
+        if result.shared_secret_size_bytes > 0:
+            log_progress(f"    Shared Secret:  {result.shared_secret_size_bytes} bytes")
+
+        log_progress("")
+
+    except Exception as e:
+        log_progress(f"Error benchmarking {algorithm_name}: {str(e)}")
+        return None
+
     return result
 
 
@@ -651,50 +794,53 @@ def benchmark_liboqs_kem(kem_name, num_runs, input_manager):
     result.input_type = input_manager.source_type
     result.input_size_bytes = input_manager.size_bytes
 
-    log_progress(f"\nBenchmarking KEM: {kem_name}")
+    log_progress(f"Benchmarking KEM: {kem_name}")
 
-    for run in range(num_runs):
-        log_progress("", run + 1, num_runs)
+    try:
+        for run in range(num_runs):
+            log_progress("", run + 1, num_runs)
 
-        try:
-            # Initialize KEM
-            kem = oqs.KeyEncapsulation(kem_name)
+            try:
+                # Initialize KEM
+                kem = oqs.KeyEncapsulation(kem_name)
 
-            # Key generation
-            start = time.time()
-            public_key = kem.generate_keypair()
-            secret_key = kem.export_secret_key()
-            result.add_timing("keygen", time.time() - start)
+                # Key generation avec timer précis
+                with result.keygen_timer.measure():
+                    public_key = kem.generate_keypair()
+                    secret_key = kem.export_secret_key()
 
-            # Encapsulation
-            start = time.time()
-            ciphertext, shared_secret_enc = kem.encap_secret(public_key)
-            result.add_timing("encrypt", time.time() - start)
+                # Encapsulation avec timer précis
+                with result.encrypt_timer.measure():
+                    ciphertext, shared_secret_enc = kem.encap_secret(public_key)
 
-            # Decapsulation
-            start = time.time()
-            shared_secret_dec = kem.decap_secret(ciphertext)
-            result.add_timing("decrypt", time.time() - start)
+                # Decapsulation avec timer précis
+                with result.decrypt_timer.measure():
+                    shared_secret_dec = kem.decap_secret(ciphertext)
 
-            # Verify correctness
-            if shared_secret_enc != shared_secret_dec:
-                log_progress(f"Error in run {run + 1}: Shared secrets don't match")
+                # Verify correctness
+                if shared_secret_enc != shared_secret_dec:
+                    log_progress(f"Error in run {run + 1}: Shared secrets don't match")
+                    continue
+
+                # Get sizes (first successful run)
+                if run == 0:
+                    result.public_key_size = len(public_key)
+                    result.private_key_size = len(secret_key)
+                    result.ciphertext_size = len(ciphertext)
+                    result.ciphertext_size_bytes = len(ciphertext)
+                    result.shared_secret_size_bytes = len(shared_secret_enc)
+                    result.ciphertext_overhead_bytes = len(ciphertext) - len(
+                        shared_secret_enc
+                    )
+                    result.data_size = len(shared_secret_enc)
+
+            except Exception as e:
+                log_progress(f"Error in run {run + 1}: {str(e)}")
                 continue
 
-            # Get sizes (first successful run)
-            if run == 0:
-                result.public_key_size = len(public_key)
-                result.private_key_size = len(secret_key)
-                result.ciphertext_size = len(ciphertext)
-                result.ciphertext_size_bytes = len(ciphertext)
-                result.shared_secret_size_bytes = len(shared_secret_enc)
-                result.ciphertext_overhead_bytes = len(ciphertext) - len(
-                    shared_secret_enc
-                )
-
-        except Exception as e:
-            log_progress(f"Error in run {run + 1}: {str(e)}")
-            continue
+    except Exception as e:
+        log_progress(f"Error benchmarking {kem_name}: {str(e)}")
+        return None
 
     result.display_results()
     return result
@@ -705,50 +851,55 @@ def benchmark_liboqs_sig(sig_name, num_runs, input_manager):
     result = BenchmarkResult(sig_name, "Post-Quantum", "Signature")
     result.input_type = input_manager.source_type
     result.input_size_bytes = input_manager.size_bytes
+    result.data_size = input_manager.size_bytes
 
-    log_progress(f"\nBenchmarking Signature: {sig_name}")
+    log_progress(f"Benchmarking Signature: {sig_name}")
 
-    for run in range(num_runs):
-        log_progress("", run + 1, num_runs)
+    try:
+        for run in range(num_runs):
+            log_progress("", run + 1, num_runs)
 
-        try:
-            # Initialize signature scheme
-            sig = oqs.Signature(sig_name)
+            try:
+                # Initialize signature scheme
+                sig = oqs.Signature(sig_name)
 
-            # Key generation
-            start = time.time()
-            public_key = sig.generate_keypair()
-            secret_key = sig.export_secret_key()
-            result.add_timing("keygen", time.time() - start)
+                # Key generation avec timer précis
+                with result.keygen_timer.measure():
+                    public_key = sig.generate_keypair()
+                    secret_key = sig.export_secret_key()
 
-            # Signing
-            start = time.time()
-            signature = sig.sign(input_manager.data)
-            result.add_timing("sign", time.time() - start)
+                # Signing avec timer précis
+                with result.sign_timer.measure():
+                    signature = sig.sign(input_manager.data)
 
-            # Verification
-            start = time.time()
-            is_valid = sig.verify(input_manager.data, signature, public_key)
-            result.add_timing("verify", time.time() - start)
+                # Verification avec timer précis
+                with result.verify_timer.measure():
+                    is_valid = sig.verify(input_manager.data, signature, public_key)
 
-            # Verify correctness
-            if not is_valid:
-                log_progress(f"Error in run {run + 1}: Signature verification failed")
+                # Verify correctness
+                if not is_valid:
+                    log_progress(
+                        f"Error in run {run + 1}: Signature verification failed"
+                    )
+                    continue
+
+                # Get sizes (first successful run)
+                if run == 0:
+                    result.public_key_size = len(public_key)
+                    result.private_key_size = len(secret_key)
+                    result.signature_size = len(signature)
+                    # For signatures, KEM fields should be 0
+                    result.ciphertext_size_bytes = 0
+                    result.shared_secret_size_bytes = 0
+                    result.ciphertext_overhead_bytes = 0
+
+            except Exception as e:
+                log_progress(f"Error in run {run + 1}: {str(e)}")
                 continue
 
-            # Get sizes (first successful run)
-            if run == 0:
-                result.public_key_size = len(public_key)
-                result.private_key_size = len(secret_key)
-                result.signature_size = len(signature)
-                # For signatures, KEM fields should be 0
-                result.ciphertext_size_bytes = 0
-                result.shared_secret_size_bytes = 0
-                result.ciphertext_overhead_bytes = 0
-
-        except Exception as e:
-            log_progress(f"Error in run {run + 1}: {str(e)}")
-            continue
+    except Exception as e:
+        log_progress(f"Error benchmarking {sig_name}: {str(e)}")
+        return None
 
     result.display_results()
     return result
@@ -856,86 +1007,122 @@ def run_postquantum_benchmarks(algorithms, num_runs, input_manager):
         log_progress("liboqs-python not available, skipping liboqs implementations")
 
 
-def export_results(output_dir, filename_prefix):
-    """Export benchmark results to CSV"""
+def export_results_to_csv(output_dir, prefix):
+    """Export results to CSV with error handling - VERSION CORRIGÉE COMPLÈTE"""
+
     if not results:
         log_progress("No results to export")
         return None
 
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    csv_filename = f"{filename_prefix}_{timestamp}.csv"
-    csv_path = Path(output_dir) / csv_filename
-
-    fieldnames = [
-        "algorithm",
-        "type",
-        "subtype",
-        "language",
-        "input_type",
-        "input_size_bytes",
-        "data_size",
-        "keygen_avg",
-        "keygen_std",
-        "sign_avg",
-        "sign_std",
-        "verify_avg",
-        "verify_std",
-        "encrypt_avg",
-        "encrypt_std",
-        "decrypt_avg",
-        "decrypt_std",
-        "public_key_size",
-        "private_key_size",
-        "signature_size",
-        "ciphertext_size",
-        "ciphertext_size_bytes",
-        "shared_secret_size_bytes",
-        "ciphertext_overhead_bytes",
-    ]
+    csv_filename = f"{prefix}_{timestamp}.csv"
+    csv_path = os.path.join(output_dir, csv_filename)
 
     try:
+        # Créer le dossier de sortie
+        os.makedirs(output_dir, exist_ok=True)
+
+        # Headers for CSV - ORDRE EXACT REQUIS PAR LE BACKEND
+        headers = [
+            "algorithm",
+            "type",
+            "subtype",
+            "language",
+            "input_type",
+            "input_size_bytes",
+            "data_size",
+            "keygen_avg",
+            "keygen_std",
+            "sign_avg",
+            "sign_std",
+            "verify_avg",
+            "verify_std",
+            "encrypt_avg",
+            "encrypt_std",
+            "decrypt_avg",
+            "decrypt_std",
+            "public_key_size",
+            "private_key_size",
+            "signature_size",
+            "ciphertext_size",
+            "ciphertext_size_bytes",
+            "shared_secret_size_bytes",
+            "ciphertext_overhead_bytes",
+        ]
+
         with open(csv_path, "w", newline="", encoding="utf-8") as csvfile:
-            writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
-            writer.writeheader()
+            writer = csv.writer(csvfile)
+            writer.writerow(headers)
 
             for result in results:
-                stats = result.calculate_stats()
+                if result:  # Vérifier que result n'est pas None
+                    # Utiliser to_dict() pour la nouvelle classe BenchmarkResult
+                    row_data = result.to_dict()
 
-                row = {
-                    "algorithm": result.algorithm,
-                    "type": result.type,
-                    "subtype": result.subtype,
-                    "language": result.language,
-                    "input_type": result.input_type,
-                    "input_size_bytes": result.input_size_bytes,
-                    "data_size": result.data_size,
-                    "public_key_size": result.public_key_size,
-                    "private_key_size": result.private_key_size,
-                    "signature_size": result.signature_size,
-                    "ciphertext_size": result.ciphertext_size,
-                    "ciphertext_size_bytes": result.ciphertext_size_bytes,
-                    "shared_secret_size_bytes": result.shared_secret_size_bytes,
-                    "ciphertext_overhead_bytes": result.ciphertext_overhead_bytes,
-                    **stats,
-                }
-                writer.writerow(row)
+                    # Construire la ligne CSV dans l'ordre exact des headers
+                    row = []
+                    for header in headers:
+                        value = row_data.get(header, 0)
 
-        file_size = csv_path.stat().st_size
-        log_progress(f"Results exported to {csv_path} ({file_size} bytes)")
+                        # Conversion de type pour assurer la compatibilité
+                        if isinstance(value, (int, float)):
+                            if header.endswith("_avg") or header.endswith("_std"):
+                                # Formater les nombres flottants avec 6 décimales
+                                row.append(f"{float(value):.6f}")
+                            else:
+                                # Entiers (tailles, etc.)
+                                row.append(str(int(value)))
+                        else:
+                            # Strings (algorithm, type, etc.)
+                            row.append(str(value))
 
-        # Export input information
-        json_filename = f"input_info_{timestamp}.json"
-        json_path = Path(output_dir) / json_filename
+                    writer.writerow(row)
 
-        with open(json_path, "w", encoding="utf-8") as jsonfile:
-            json.dump(test_data_info, jsonfile, indent=2)
+        # Vérifier que le fichier a été créé
+        if os.path.exists(csv_path):
+            file_size = os.path.getsize(csv_path)
+            log_progress(f"Results exported to {csv_path} ({file_size} bytes)")
+        else:
+            log_progress("Error: CSV file was not created")
+            return None
 
-        log_progress(f"Input information exported to {json_path}")
-
-        return str(csv_path)
+        return csv_path
 
     except Exception as e:
-        log_progress(f"Error exporting results: {e}")
+        log_progress(f"Error exporting results: {str(e)}")
+        import traceback
+
+        log_progress(f"Traceback: {traceback.format_exc()}")
+        return None
+
+
+def export_input_info(output_dir, prefix):
+    """Export input information to JSON file"""
+
+    try:
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        json_filename = f"input_info_{timestamp}.json"
+        json_path = os.path.join(output_dir, json_filename)
+
+        # Informations sur les données d'entrée
+        input_info = {
+            "source_type": test_data_info.get("source_type", "generated"),
+            "size_bytes": test_data_info.get("size_bytes", 0),
+            "source_info": test_data_info.get("source_info", {}),
+            "timestamp": datetime.now().isoformat(),
+            "platform": sys.platform,
+            "runtime": "Python",
+            "python_version": sys.version,
+        }
+
+        with open(json_path, "w", encoding="utf-8") as jsonfile:
+            json.dump(input_info, jsonfile, indent=2)
+
+        log_progress(f"Input information exported to {json_path}")
+        return json_path
+
+    except Exception as e:
+        log_progress(f"Error exporting input info: {str(e)}")
         return None
 
 
@@ -1055,23 +1242,28 @@ def main():
 
         # Export results
         if results:
-            output_file = export_results(output_dir, args.prefix)
+            output_file = export_results_to_csv(output_dir, args.prefix)
             if output_file:
+                # Export input info
+                export_input_info(output_dir, args.prefix)
+
                 log_progress(f"")
                 log_progress(f"[OK] Benchmarks completed successfully!")
                 log_progress(f"[OK] {len(results)} algorithms benchmarked")
                 log_progress(f"[OK] Results saved to: {output_file}")
 
                 # Calculate total benchmark time
-                total_time = 0
-                for result in results:
-                    stats = result.calculate_stats()
-                    total_time += stats.get("keygen_avg", 0) or 0
-                    total_time += stats.get("sign_avg", 0) or 0
-                    total_time += stats.get("verify_avg", 0) or 0
-                    total_time += stats.get("encrypt_avg", 0) or 0
-                    total_time += stats.get("decrypt_avg", 0) or 0
-
+                total_time = sum(
+                    (
+                        r.keygen_avg
+                        + r.sign_avg
+                        + r.verify_avg
+                        + r.encrypt_avg
+                        + r.decrypt_avg
+                    )
+                    for r in results
+                    if r
+                )
                 log_progress(f"[OK] Total benchmark time: {total_time:.3f}s")
                 log_progress(
                     f"[OK] Input data: {input_manager.source_type} ({input_manager.size_bytes} bytes)"
@@ -1079,7 +1271,7 @@ def main():
 
                 # Get file size for verification
                 try:
-                    file_size = Path(output_file).stat().st_size
+                    file_size = os.path.getsize(output_file)
                     log_progress(f"[OK] Final file verification: {file_size} bytes")
                 except:
                     pass

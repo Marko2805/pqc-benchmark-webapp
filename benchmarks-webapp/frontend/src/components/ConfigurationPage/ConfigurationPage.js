@@ -10,16 +10,22 @@ import {
     Clock,
     Users,
     Shield,
-    Cpu,
+    Lock,
     X,
     CheckCircle,
-    Settings
+    Settings,
+    AlertTriangle,
+    Info,
+    Cpu,
+    Star,
+    Target,
+    RotateCcw
 } from 'lucide-react';
 
 import { apiService } from '../../services/api';
 
 const ConfigurationPage = ({ onBenchmarkStart }) => {
-    // Form management
+    // Form management with NO default selections
     const {
         register,
         handleSubmit,
@@ -30,9 +36,9 @@ const ConfigurationPage = ({ onBenchmarkStart }) => {
     } = useForm({
         mode: 'onChange',
         defaultValues: {
-            runs: 50,
-            algorithms: ['RSA-KEM', 'ML-KEM'],
-            languages: ['python'],
+            runs: 1,
+            algorithms: [], // No algorithms selected by default
+            languages: [], // No languages selected by default
             inputMode: 'generated',
             inputSize: 1024,
             dataType: 'random',
@@ -46,76 +52,125 @@ const ConfigurationPage = ({ onBenchmarkStart }) => {
     const [isUploading, setIsUploading] = useState(false);
     const [uploadProgress, setUploadProgress] = useState(0);
     const [isStarting, setIsStarting] = useState(false);
-    const [estimatedDuration, setEstimatedDuration] = useState(30);
 
     // Watch form values for real-time updates
     const watchedValues = watch();
     const disabled = !isValid || isStarting || isUploading;
 
-    // Configuration options
+    // Algorithm availability by language
+    const algorithmAvailability = {
+        'RSA-KEM': { python: true, go: true, rust: true },
+        'RSA-PSS': { python: true, go: true, rust: true },
+        'ECDH': { python: true, go: true, rust: true },
+        'Ed25519': { python: true, go: true, rust: true },
+        'ML-KEM': { python: true, go: true, rust: true },
+        'ML-DSA': { python: true, go: true, rust: true },
+        'Falcon': { python: true, go: false, rust: false },
+        'SPHINCS+': { python: true, go: false, rust: false }
+    };
+
+    // Algorithm options configuration
     const algorithmOptions = [
         {
             id: 'RSA-KEM',
             name: 'RSA-KEM',
-            description: 'RSA Key Encapsulation',
+            description: 'Key Encapsulation Mechanism',
             category: 'classical',
-            icon: Shield
+            icon: Lock,
+            color: 'blue',
+            keyIcon: '🔑'
         },
         {
             id: 'RSA-PSS',
             name: 'RSA-PSS',
-            description: 'RSA Probabilistic Signature',
+            description: 'Probabilistic Signature Scheme',
             category: 'classical',
-            icon: Shield
+            icon: Shield,
+            color: 'green',
+            keyIcon: '✍️'
         },
         {
             id: 'ECDH',
             name: 'ECDH',
             description: 'Elliptic Curve Diffie-Hellman',
             category: 'classical',
-            icon: Shield
+            icon: Zap,
+            color: 'yellow',
+            keyIcon: '🔄'
         },
         {
             id: 'Ed25519',
             name: 'Ed25519',
-            description: 'Edwards Curve Signatures',
+            description: 'Edwards-curve Digital Signature',
             category: 'classical',
-            icon: Shield
+            icon: Star,
+            color: 'purple',
+            keyIcon: '⚡'
         },
         {
             id: 'ML-KEM',
             name: 'ML-KEM',
-            description: 'Module-Lattice KEM',
+            description: 'Module-Lattice Key Encapsulation',
             category: 'postquantum',
-            icon: Cpu
+            icon: Lock,
+            color: 'orange',
+            keyIcon: '🛡️'
         },
         {
             id: 'ML-DSA',
             name: 'ML-DSA',
-            description: 'Module-Lattice DSA',
+            description: 'Module-Lattice Digital Signature',
             category: 'postquantum',
-            icon: Cpu
+            icon: Shield,
+            color: 'red',
+            keyIcon: '🔐'
         },
         {
             id: 'Falcon',
             name: 'Falcon',
             description: 'Fast Fourier Lattice-based',
             category: 'postquantum',
-            icon: Cpu
+            icon: Users,
+            color: 'indigo',
+            keyIcon: '🦅'
         },
         {
             id: 'SPHINCS+',
             name: 'SPHINCS+',
-            description: 'Hash-based Signatures',
+            description: 'Stateless Hash-based Signatures',
             category: 'postquantum',
-            icon: Cpu
+            icon: Cpu,
+            color: 'pink',
+            keyIcon: '🌳'
         }
     ];
 
+    // Language options configuration
     const languageOptions = [
-        { id: 'python', name: 'Python', icon: '🐍', color: 'bg-blue-500' },
-        { id: 'go', name: 'Go', icon: '🔵', color: 'bg-cyan-500' },
-        { id: 'rust', name: 'Rust', icon: '🦀', color: 'bg-orange-500' }
+        {
+            id: 'python',
+            name: 'Python',
+            icon: '🐍',
+            color: 'bg-blue-500',
+            description: 'cryptography + liboqs-python',
+            algorithms: 8 // All algorithms
+        },
+        {
+            id: 'go',
+            name: 'Go',
+            icon: '🐹',
+            color: 'bg-cyan-500',
+            description: 'CIRCL library + standard crypto',
+            algorithms: 6 // All except Falcon and SPHINCS+
+        },
+        {
+            id: 'rust',
+            name: 'Rust',
+            icon: '🦀',
+            color: 'bg-orange-500',
+            description: 'RustCrypto + liboqs-rust',
+            algorithms: 6 // All except Falcon and SPHINCS+
+        }
     ];
 
     // Event handlers
@@ -222,78 +277,167 @@ const ConfigurationPage = ({ onBenchmarkStart }) => {
         }
     };
 
-    // Estimate duration based on configuration
-    React.useEffect(() => {
-        const runs = parseInt(watchedValues.runs) || 1;
-        const algorithmCount = watchedValues.algorithms?.length || 1;
-        const languageCount = watchedValues.languages?.length || 1;
+    // Quick selection helpers
+    const selectAllClassical = () => {
+        const classicalAlgos = algorithmOptions
+            .filter(algo => algo.category === 'classical')
+            .map(algo => algo.id);
+        setValue('algorithms', [...(watchedValues.algorithms || []), ...classicalAlgos.filter(id => !(watchedValues.algorithms || []).includes(id))]);
+    };
 
-        const baseTime = 10; // seconds per algorithm per language
-        const totalTime = runs * algorithmCount * languageCount * baseTime / 60; // in minutes
+    const selectAllPostQuantum = () => {
+        const pqAlgos = algorithmOptions
+            .filter(algo => algo.category === 'postquantum')
+            .map(algo => algo.id);
+        setValue('algorithms', [...(watchedValues.algorithms || []), ...pqAlgos.filter(id => !(watchedValues.algorithms || []).includes(id))]);
+    };
 
-        setEstimatedDuration(Math.max(1, Math.round(totalTime)));
-    }, [watchedValues.runs, watchedValues.algorithms, watchedValues.languages]);
+    const clearAllAlgorithms = () => {
+        setValue('algorithms', []);
+    };
+
+    const selectAllLanguages = () => {
+        setValue('languages', languageOptions.map(lang => lang.id));
+    };
+
+    const clearAllLanguages = () => {
+        setValue('languages', []);
+    };
 
     return (
-        <div className="min-h-screen bg-gradient-to-br from-dark-900 via-dark-800 to-blue-900/20">
-            <div className="container mx-auto px-4 py-8">
+        <div className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900 p-4">
+            <div className="max-w-6xl mx-auto">
                 <motion.div
                     initial={{ opacity: 0, y: -20 }}
                     animate={{ opacity: 1, y: 0 }}
                     className="text-center mb-8"
                 >
                     <h1 className="text-4xl font-bold text-white mb-4">
-                        🔐 Cryptographic Benchmark Configuration
+                        Cryptographic Benchmark
                     </h1>
-                    <p className="text-gray-300 text-lg max-w-2xl mx-auto">
-                        Configure your cryptographic performance benchmarks across multiple algorithms and languages
+                    <p className="text-xl text-slate-300">
+                        Configure and execute cryptographic performance tests
                     </p>
                 </motion.div>
 
-                <form onSubmit={handleSubmit(onSubmit)} className="max-w-4xl mx-auto space-y-8">
-
+                <form onSubmit={handleSubmit(onSubmit)} className="space-y-8">
                     {/* Algorithm Selection */}
                     <motion.div
                         initial={{ opacity: 0, y: 20 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ delay: 0.1 }}
-                        className="glass-dark p-6"
+                        className="bg-slate-800/80 backdrop-blur-lg border border-slate-600/50 rounded-xl p-6 shadow-xl"
                     >
-                        <h2 className="text-xl font-bold text-white mb-4 flex items-center">
-                            <Shield className="mr-2 text-indigo-400" size={24} />
-                            Cryptographic Algorithms
-                        </h2>
+                        <div className="flex items-center justify-between mb-6">
+                            <h2 className="text-xl font-bold text-white flex items-center">
+                                <Shield className="mr-2 text-blue-400" size={24} />
+                                Cryptographic Algorithms
+                            </h2>
+                            <div className="flex gap-2">
+                                <button
+                                    type="button"
+                                    onClick={selectAllClassical}
+                                    className="px-3 py-1 text-xs bg-blue-600/20 text-blue-300 border border-blue-500/50 rounded-lg hover:bg-blue-600/30 transition-colors"
+                                >
+                                    Classical
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={selectAllPostQuantum}
+                                    className="px-3 py-1 text-xs bg-orange-600/20 text-orange-300 border border-orange-500/50 rounded-lg hover:bg-orange-600/30 transition-colors"
+                                >
+                                    Post-Quantum
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={clearAllAlgorithms}
+                                    className="px-3 py-1 text-xs bg-red-600/20 text-red-300 border border-red-500/50 rounded-lg hover:bg-red-600/30 transition-colors flex items-center"
+                                >
+                                    <X size={12} className="mr-1" />
+                                    Clear
+                                </button>
+                            </div>
+                        </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                            {algorithmOptions.map((algorithm) => {
-                                const Icon = algorithm.icon;
+                            {algorithmOptions.map((algo) => {
+                                const isSelected = (watchedValues.algorithms || []).includes(algo.id);
+                                const selectedLanguages = watchedValues.languages || [];
+                                const availableLanguages = selectedLanguages.filter(lang =>
+                                    algorithmAvailability[algo.id]?.[lang]
+                                );
+
                                 return (
                                     <label
-                                        key={algorithm.id}
-                                        className="relative flex flex-col items-center p-4 rounded-lg border-2 border-gray-600 hover:border-indigo-400 transition-all cursor-pointer group"
+                                        key={algo.id}
+                                        className={`
+                                            cursor-pointer p-4 rounded-xl border-2 transition-all duration-300 
+                                            ${isSelected
+                                                ? 'border-blue-500 bg-blue-500/20 shadow-lg transform scale-105'
+                                                : 'border-slate-600 bg-slate-700/50 hover:border-slate-500 hover:bg-slate-700/70'
+                                            }
+                                        `}
                                     >
                                         <input
                                             type="checkbox"
-                                            value={algorithm.id}
-                                            {...register('algorithms', {
-                                                required: 'At least one algorithm must be selected'
-                                            })}
+                                            value={algo.id}
                                             className="sr-only"
+                                            {...register('algorithms', {
+                                                required: 'Please select at least one algorithm'
+                                            })}
                                         />
-                                        <Icon className={`mb-2 ${algorithm.category === 'postquantum' ? 'text-orange-400' : 'text-blue-400'}`} size={24} />
-                                        <span className="text-white font-medium text-center">{algorithm.name}</span>
-                                        <span className="text-xs text-gray-400 text-center">{algorithm.description}</span>
 
-                                        {/* Checkbox indicator */}
-                                        <div className="absolute top-2 right-2 w-5 h-5 rounded border-2 border-gray-400 group-has-[:checked]:bg-indigo-500 group-has-[:checked]:border-indigo-500 flex items-center justify-center">
-                                            <CheckCircle className="w-3 h-3 text-white opacity-0 group-has-[:checked]:opacity-100" />
+                                        <div className="flex items-center justify-between mb-2">
+                                            <div className="text-2xl">{algo.keyIcon}</div>
+                                            {isSelected && <CheckCircle className="w-5 h-5 text-blue-400" />}
                                         </div>
+
+                                        <div className="text-white font-medium mb-1">{algo.name}</div>
+                                        <div className="text-xs text-slate-300 mb-3">{algo.description}</div>
+
+                                        <div className="flex items-center justify-between">
+                                            <span className={`
+                                                px-2 py-1 text-xs rounded-full 
+                                                ${algo.category === 'classical'
+                                                    ? 'bg-blue-600/30 text-blue-200 border border-blue-500/50'
+                                                    : 'bg-orange-600/30 text-orange-200 border border-orange-500/50'
+                                                }
+                                            `}>
+                                                {algo.category === 'classical' ? 'Classical' : 'Post-Quantum'}
+                                            </span>
+
+                                            {selectedLanguages.length > 0 && (
+                                                <div className="text-xs text-slate-400">
+                                                    {availableLanguages.length}/{selectedLanguages.length}
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        {selectedLanguages.length > 0 && (
+                                            <div className="flex flex-wrap gap-1 mt-2">
+                                                {selectedLanguages.map(lang => (
+                                                    <span
+                                                        key={lang}
+                                                        className={`text-xs px-2 py-1 rounded ${algorithmAvailability[algo.id]?.[lang]
+                                                            ? 'bg-green-600/30 text-green-200 border border-green-500/50'
+                                                            : 'bg-red-600/30 text-red-200 border border-red-500/50'
+                                                            }`}
+                                                    >
+                                                        {lang}
+                                                    </span>
+                                                ))}
+                                            </div>
+                                        )}
                                     </label>
                                 );
                             })}
                         </div>
+
                         {errors.algorithms && (
-                            <p className="text-red-400 text-sm mt-2">{errors.algorithms.message}</p>
+                            <p className="text-red-300 text-sm mt-4 flex items-center bg-red-900/20 p-3 rounded-lg border border-red-500/50">
+                                <AlertTriangle className="w-4 h-4 mr-2" />
+                                {errors.algorithms.message}
+                            </p>
                         )}
                     </motion.div>
 
@@ -302,80 +446,188 @@ const ConfigurationPage = ({ onBenchmarkStart }) => {
                         initial={{ opacity: 0, y: 20 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ delay: 0.2 }}
-                        className="glass-dark p-6"
+                        className="bg-slate-800/80 backdrop-blur-lg border border-slate-600/50 rounded-xl p-6 shadow-xl"
                     >
-                        <h2 className="text-xl font-bold text-white mb-4 flex items-center">
-                            <Users className="mr-2 text-indigo-400" size={24} />
-                            Programming Languages
-                        </h2>
+                        <div className="flex items-center justify-between mb-6">
+                            <h2 className="text-xl font-bold text-white flex items-center">
+                                <Cpu className="mr-2 text-green-400" size={24} />
+                                Programming Languages
+                            </h2>
+                            <div className="flex gap-2">
+                                <button
+                                    type="button"
+                                    onClick={selectAllLanguages}
+                                    className="px-3 py-1 text-xs bg-green-600/20 text-green-300 border border-green-500/50 rounded-lg hover:bg-green-600/30 transition-colors"
+                                >
+                                    Select All
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={clearAllLanguages}
+                                    className="px-3 py-1 text-xs bg-red-600/20 text-red-300 border border-red-500/50 rounded-lg hover:bg-red-600/30 transition-colors flex items-center"
+                                >
+                                    <X size={12} className="mr-1" />
+                                    Clear
+                                </button>
+                            </div>
+                        </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                            {languageOptions.map((language) => (
-                                <label
-                                    key={language.id}
-                                    className="relative flex items-center p-4 rounded-lg border-2 border-gray-600 hover:border-indigo-400 transition-all cursor-pointer group"
-                                >
-                                    <input
-                                        type="checkbox"
-                                        value={language.id}
-                                        {...register('languages', {
-                                            required: 'At least one language must be selected'
-                                        })}
-                                        className="sr-only"
-                                    />
-                                    <div className={`w-3 h-3 rounded-full ${language.color} mr-3`} />
-                                    <span className="text-2xl mr-2">{language.icon}</span>
-                                    <span className="text-white font-medium">{language.name}</span>
+                            {languageOptions.map((lang) => {
+                                const isSelected = (watchedValues.languages || []).includes(lang.id);
+                                const selectedAlgorithms = watchedValues.algorithms || [];
+                                const compatibleAlgorithms = selectedAlgorithms.filter(algoId =>
+                                    algorithmAvailability[algoId]?.[lang.id]
+                                );
 
-                                    {/* Checkbox indicator */}
-                                    <div className="absolute top-2 right-2 w-5 h-5 rounded border-2 border-gray-400 group-has-[:checked]:bg-indigo-500 group-has-[:checked]:border-indigo-500 flex items-center justify-center">
-                                        <CheckCircle className="w-3 h-3 text-white opacity-0 group-has-[:checked]:opacity-100" />
-                                    </div>
-                                </label>
-                            ))}
+                                return (
+                                    <label
+                                        key={lang.id}
+                                        className={`
+                                            cursor-pointer p-4 rounded-xl border-2 transition-all duration-300 
+                                            ${isSelected
+                                                ? 'border-green-500 bg-green-500/20 shadow-lg transform scale-105'
+                                                : 'border-slate-600 bg-slate-700/50 hover:border-slate-500 hover:bg-slate-700/70'
+                                            }
+                                        `}
+                                    >
+                                        <input
+                                            type="checkbox"
+                                            value={lang.id}
+                                            className="sr-only"
+                                            {...register('languages', {
+                                                required: 'Please select at least one language'
+                                            })}
+                                        />
+
+                                        <div className="flex items-center justify-between mb-2">
+                                            <div className="text-2xl">{lang.icon}</div>
+                                            {isSelected && <CheckCircle className="w-5 h-5 text-green-400" />}
+                                        </div>
+
+                                        <div className="text-white font-medium mb-1">{lang.name}</div>
+                                        <div className="text-xs text-slate-300 mb-3">{lang.description}</div>
+
+                                        <div className="flex items-center justify-between mb-2">
+                                            <span className="text-xs text-slate-400">
+                                                {lang.algorithms} algorithms supported
+                                            </span>
+                                            {selectedAlgorithms.length > 0 && (
+                                                <div className="text-xs text-slate-400">
+                                                    {compatibleAlgorithms.length}/{selectedAlgorithms.length} compatible
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        {selectedAlgorithms.length > 0 && (
+                                            <div className="flex flex-wrap gap-1">
+                                                {selectedAlgorithms.map(algo => (
+                                                    <span
+                                                        key={algo}
+                                                        className={`text-xs px-2 py-1 rounded ${algorithmAvailability[algo]?.[lang.id]
+                                                            ? 'bg-green-600/30 text-green-200 border border-green-500/50'
+                                                            : 'bg-red-600/30 text-red-200 border border-red-500/50'
+                                                            }`}
+                                                    >
+                                                        {algo}
+                                                    </span>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </label>
+                                );
+                            })}
                         </div>
+
                         {errors.languages && (
-                            <p className="text-red-400 text-sm mt-2">{errors.languages.message}</p>
+                            <p className="text-red-300 text-sm mt-4 flex items-center bg-red-900/20 p-3 rounded-lg border border-red-500/50">
+                                <AlertTriangle className="w-4 h-4 mr-2" />
+                                {errors.languages.message}
+                            </p>
                         )}
                     </motion.div>
 
-                    {/* Benchmark Configuration (fusionnée) */}
+                    {/* Benchmark Configuration */}
                     <motion.div
                         initial={{ opacity: 0, y: 20 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ delay: 0.3 }}
-                        className="glass-dark p-6"
+                        className="bg-slate-800/80 backdrop-blur-lg border border-slate-600/50 rounded-xl p-6 shadow-xl"
                     >
                         <h2 className="text-xl font-bold text-white mb-6 flex items-center">
-                            <Settings className="mr-2 text-indigo-400" size={24} />
+                            <Settings className="mr-2 text-orange-400" size={24} />
                             Benchmark Configuration
                         </h2>
 
-                        {/* Number of Runs */}
-                        <div className="mb-6">
-                            <label className="block text-sm font-medium text-gray-300 mb-2">
+                        {/* Number of Runs Section */}
+                        <div className="mb-8">
+                            <h3 className="text-lg font-semibold text-white mb-4 flex items-center">
+                                <RotateCcw className="mr-2 text-orange-400" size={20} />
                                 Number of Runs
-                            </label>
-                            <input
-                                type="number"
-                                min="1"
-                                max="1000"
-                                {...register('runs', {
-                                    required: 'Number of runs is required',
-                                    min: { value: 1, message: 'Minimum 1 run' },
-                                    max: { value: 1000, message: 'Maximum 1000 runs' }
-                                })}
-                                className="w-full max-w-xs bg-dark-700 border border-gray-600 rounded-lg px-3 py-2 text-white focus:border-blue-500 focus:outline-none"
-                            />
-                            {errors.runs && (
-                                <p className="text-red-400 text-sm mt-1">{errors.runs.message}</p>
-                            )}
+                            </h3>
+
+                            <div className="space-y-4">
+                                <div className="flex items-center justify-between">
+                                    <label className="block text-sm font-medium text-slate-200">
+                                        Runs per algorithm/language combination
+                                    </label>
+                                    <div className="flex items-center space-x-3">
+                                        <span className="text-orange-400 font-bold text-lg">
+                                            {watchedValues.runs || 1}
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <div className="relative">
+                                    <input
+                                        type="range"
+                                        min="1"
+                                        max="100"
+                                        step="1"
+                                        className="slider w-full"
+                                        {...register('runs', {
+                                            required: 'Number of runs is required',
+                                            min: { value: 1, message: 'At least 1 run is required' },
+                                            max: { value: 100, message: 'Maximum 100 runs allowed' }
+                                        })}
+                                    />
+                                </div>
+
+                                <div className="grid grid-cols-5 text-xs text-slate-400 mt-2">
+                                    <span>1</span>
+                                    <span className="text-center">25</span>
+                                    <span className="text-center">50</span>
+                                    <span className="text-center">75</span>
+                                    <span className="text-right">100</span>
+                                </div>
+
+                                <div className="bg-slate-700/50 rounded-lg p-4 border border-slate-600/50">
+                                    <div className="flex items-center mb-2">
+                                        <Info className="w-4 h-4 text-blue-400 mr-2" />
+                                        <span className="text-sm font-medium text-slate-200">
+                                            Performance Impact
+                                        </span>
+                                    </div>
+                                    <div className="text-xs text-slate-300 space-y-1">
+                                        <p>• More runs provide better statistical accuracy</p>
+                                        <p>• Each run tests key generation, signing/encryption, and verification/decryption</p>
+                                        <p>• Total tests: {(watchedValues.algorithms || []).length} × {(watchedValues.languages || []).length} × {watchedValues.runs || 1}</p>
+                                    </div>
+                                </div>
+
+                                {errors.runs && (
+                                    <p className="text-red-300 text-sm flex items-center bg-red-900/20 p-3 rounded-lg border border-red-500/50">
+                                        <AlertTriangle className="w-4 h-4 mr-2" />
+                                        {errors.runs.message}
+                                    </p>
+                                )}
+                            </div>
                         </div>
 
                         {/* Input Data Section */}
                         <div>
                             <h3 className="text-lg font-semibold text-white mb-4 flex items-center">
-                                <FileText className="mr-2 text-indigo-400" size={20} />
+                                <FileText className="mr-2 text-orange-400" size={20} />
                                 Input Data Configuration
                             </h3>
 
@@ -385,35 +637,35 @@ const ConfigurationPage = ({ onBenchmarkStart }) => {
                                     type="button"
                                     onClick={() => handleInputModeChange('generated')}
                                     className={`p-4 rounded-lg border-2 transition-all ${inputMode === 'generated'
-                                        ? 'border-indigo-500 bg-indigo-500/20'
-                                        : 'border-gray-600 bg-dark-700/50 hover:border-gray-500'
+                                        ? 'border-orange-500 bg-orange-500/20 shadow-lg'
+                                        : 'border-slate-600 bg-slate-700/50 hover:border-slate-500'
                                         }`}
                                 >
-                                    <Zap className="mx-auto mb-2 text-indigo-400" size={24} />
-                                    <div className="text-white font-medium">Generated</div>
-                                    <div className="text-xs text-gray-400">Random data</div>
+                                    <Zap className="mx-auto mb-2 text-orange-400" size={24} />
+                                    <div className="text-white font-medium">Generated Data</div>
+                                    <div className="text-xs text-slate-300">Random or patterned data</div>
                                 </button>
 
                                 <button
                                     type="button"
                                     onClick={() => handleInputModeChange('text')}
                                     className={`p-4 rounded-lg border-2 transition-all ${inputMode === 'text'
-                                        ? 'border-indigo-500 bg-indigo-500/20'
-                                        : 'border-gray-600 bg-dark-700/50 hover:border-gray-500'
+                                        ? 'border-orange-500 bg-orange-500/20 shadow-lg'
+                                        : 'border-slate-600 bg-slate-700/50 hover:border-slate-500'
                                         }`}
                                 >
-                                    <FileText className="mx-auto mb-2 text-indigo-400" size={24} />
+                                    <FileText className="mx-auto mb-2 text-orange-400" size={24} />
                                     <div className="text-white font-medium">Text Input</div>
-                                    <div className="text-xs text-gray-400">Custom text</div>
+                                    <div className="text-xs text-slate-300">Custom text data</div>
                                 </button>
 
                                 <label className={`cursor-pointer p-4 rounded-lg border-2 transition-all ${inputMode === 'file'
-                                    ? 'border-indigo-500 bg-indigo-500/20'
-                                    : 'border-gray-600 bg-dark-700/50 hover:border-gray-500'
+                                    ? 'border-orange-500 bg-orange-500/20 shadow-lg'
+                                    : 'border-slate-600 bg-slate-700/50 hover:border-slate-500'
                                     }`}>
-                                    <Upload className="mx-auto mb-2 text-indigo-400" size={24} />
+                                    <Upload className="mx-auto mb-2 text-orange-400" size={24} />
                                     <div className="text-white font-medium">File Upload</div>
-                                    <div className="text-xs text-gray-400">Upload file</div>
+                                    <div className="text-xs text-slate-300">Upload your own file</div>
                                     <input
                                         type="file"
                                         className="sr-only"
@@ -429,42 +681,40 @@ const ConfigurationPage = ({ onBenchmarkStart }) => {
                             {/* Input Mode Content */}
                             {inputMode === 'generated' && (
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                    {/* Input Size - SEULEMENT pour les données générées */}
                                     <div>
-                                        <label className="block text-sm font-medium text-gray-300 mb-2">
+                                        <label className="block text-sm font-medium text-slate-200 mb-2">
                                             Input Size (bytes)
                                         </label>
                                         <select
                                             {...register('inputSize', {
-                                                required: inputMode === 'generated' ? 'Input size is required' : false
+                                                required: inputMode === 'generated' ? 'Please select input size' : false
                                             })}
-                                            className="w-full bg-dark-700 border border-gray-600 rounded-lg px-3 py-2 text-white focus:border-blue-500 focus:outline-none"
+                                            className="w-full p-3 bg-slate-700 border border-slate-600 rounded-lg text-white focus:border-orange-500 focus:ring-1 focus:ring-orange-500"
                                         >
-                                            <option value="256">256 bytes</option>
-                                            <option value="512">512 bytes</option>
-                                            <option value="1024">1 KB</option>
-                                            <option value="2048">2 KB</option>
-                                            <option value="4096">4 KB</option>
-                                            <option value="8192">8 KB</option>
-                                            <option value="16384">16 KB</option>
+                                            <option value={512}>512 bytes</option>
+                                            <option value={1024}>1 KB</option>
+                                            <option value={2048}>2 KB</option>
+                                            <option value={4096}>4 KB</option>
+                                            <option value={8192}>8 KB</option>
+                                            <option value={16384}>16 KB</option>
+                                            <option value={32768}>32 KB</option>
+                                            <option value={65536}>64 KB</option>
                                         </select>
-                                        {errors.inputSize && (
-                                            <p className="text-red-400 text-sm mt-1">{errors.inputSize.message}</p>
-                                        )}
                                     </div>
 
-                                    {/* Data Type */}
                                     <div>
-                                        <label className="block text-sm font-medium text-gray-300 mb-2">
+                                        <label className="block text-sm font-medium text-slate-200 mb-2">
                                             Data Type
                                         </label>
                                         <select
-                                            {...register('dataType')}
-                                            className="w-full bg-dark-700 border border-gray-600 rounded-lg px-3 py-2 text-white focus:border-blue-500 focus:outline-none"
+                                            {...register('dataType', {
+                                                required: inputMode === 'generated' ? 'Please select data type' : false
+                                            })}
+                                            className="w-full p-3 bg-slate-700 border border-slate-600 rounded-lg text-white focus:border-orange-500 focus:ring-1 focus:ring-orange-500"
                                         >
-                                            <option value="random">Random bytes</option>
-                                            <option value="text">Text pattern</option>
-                                            <option value="zero">Zero bytes</option>
+                                            <option value="random">Random Data</option>
+                                            <option value="text">Text Pattern</option>
+                                            <option value="zero">Zero Fill</option>
                                         </select>
                                     </div>
                                 </div>
@@ -472,64 +722,61 @@ const ConfigurationPage = ({ onBenchmarkStart }) => {
 
                             {inputMode === 'text' && (
                                 <div>
-                                    <label className="block text-sm font-medium text-gray-300 mb-2">
-                                        Text to Benchmark
+                                    <label className="block text-sm font-medium text-slate-200 mb-2">
+                                        Input Text
                                     </label>
                                     <textarea
                                         {...register('inputText', {
-                                            required: inputMode === 'text' ? 'Text input is required' : false
+                                            required: inputMode === 'text' ? 'Please enter input text' : false,
+                                            minLength: { value: 10, message: 'Text must be at least 10 characters' }
                                         })}
                                         rows={4}
-                                        className="w-full bg-dark-700 border border-gray-600 rounded-lg px-3 py-2 text-white focus:border-blue-500 focus:outline-none"
-                                        placeholder="Enter your text here..."
+                                        className="w-full p-3 bg-slate-700 border border-slate-600 rounded-lg text-white focus:border-orange-500 focus:ring-1 focus:ring-orange-500"
+                                        placeholder="Enter your custom text data here..."
                                     />
                                     {errors.inputText && (
-                                        <p className="text-red-400 text-sm mt-1">{errors.inputText.message}</p>
+                                        <p className="text-red-300 text-sm mt-2">{errors.inputText.message}</p>
                                     )}
                                 </div>
                             )}
 
                             {inputMode === 'file' && (
-                                <div>
-                                    {isUploading ? (
-                                        <div className="text-center py-8">
-                                            <div className="text-blue-400 mb-2">Uploading...</div>
-                                            <div className="w-full bg-dark-700 rounded-full h-2">
+                                <div className="space-y-4">
+                                    {isUploading && (
+                                        <div className="bg-slate-700/50 rounded-lg p-4 border border-slate-600/50">
+                                            <div className="flex items-center justify-between mb-2">
+                                                <span className="text-slate-200">Uploading...</span>
+                                                <span className="text-slate-400">{uploadProgress}%</span>
+                                            </div>
+                                            <div className="w-full bg-slate-600 rounded-full h-2">
                                                 <div
-                                                    className="bg-blue-500 h-2 rounded-full transition-all duration-300"
+                                                    className="bg-orange-500 h-2 rounded-full transition-all duration-300"
                                                     style={{ width: `${uploadProgress}%` }}
                                                 />
                                             </div>
-                                            <div className="text-sm text-gray-400 mt-1">{uploadProgress}%</div>
                                         </div>
-                                    ) : uploadedFile ? (
-                                        <div className="bg-dark-700 rounded-lg p-4">
+                                    )}
+
+                                    {uploadedFile && (
+                                        <div className="bg-green-900/20 border border-green-500/50 rounded-lg p-4">
                                             <div className="flex items-center justify-between">
-                                                <div>
-                                                    <div className="text-white font-medium">{uploadedFile.name}</div>
-                                                    <div className="text-sm text-gray-400">
-                                                        {(uploadedFile.size / 1024).toFixed(1)} KB
-                                                    </div>
-                                                    {uploadedFile.analysis && (
-                                                        <div className="text-xs text-gray-500 mt-1">
-                                                            Estimated benchmark time: {uploadedFile.analysis.estimated_benchmark_time}
+                                                <div className="flex items-center">
+                                                    <CheckCircle className="w-5 h-5 text-green-400 mr-2" />
+                                                    <div>
+                                                        <div className="text-green-200 font-medium">{uploadedFile.name}</div>
+                                                        <div className="text-green-300 text-sm">
+                                                            {(uploadedFile.size / 1024).toFixed(1)} KB
                                                         </div>
-                                                    )}
+                                                    </div>
                                                 </div>
                                                 <button
                                                     type="button"
                                                     onClick={removeUploadedFile}
-                                                    className="text-red-400 hover:text-red-300"
+                                                    className="text-red-400 hover:text-red-300 transition-colors"
                                                 >
                                                     <X size={20} />
                                                 </button>
                                             </div>
-                                        </div>
-                                    ) : (
-                                        <div className="text-center py-8 text-gray-400">
-                                            <Upload className="mx-auto mb-2" size={32} />
-                                            <div>Click above to upload a file</div>
-                                            <div className="text-xs mt-1">Supported: .txt, .json, .csv, .pdf, .docx (max 10MB)</div>
                                         </div>
                                     )}
                                 </div>
@@ -537,49 +784,22 @@ const ConfigurationPage = ({ onBenchmarkStart }) => {
                         </div>
                     </motion.div>
 
-                    {/* Summary & Launch */}
+                    {/* Start Benchmark Section */}
                     <motion.div
                         initial={{ opacity: 0, y: 20 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ delay: 0.4 }}
-                        className="glass-dark p-6"
+                        className="bg-slate-800/80 backdrop-blur-lg border border-slate-600/50 rounded-xl p-6 shadow-xl"
                     >
-                        <h2 className="text-xl font-bold text-white mb-4 flex items-center">
-                            <Clock className="mr-2 text-indigo-400" size={24} />
-                            Benchmark Summary
-                        </h2>
-
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-                            <div className="text-center p-4 bg-dark-700/50 rounded-lg">
-                                <div className="text-2xl font-bold text-blue-400">
-                                    {watchedValues.algorithms?.length || 0}
-                                </div>
-                                <div className="text-sm text-gray-400">Algorithms</div>
-                            </div>
-                            <div className="text-center p-4 bg-dark-700/50 rounded-lg">
-                                <div className="text-2xl font-bold text-cyan-400">
-                                    {watchedValues.languages?.length || 0}
-                                </div>
-                                <div className="text-sm text-gray-400">Languages</div>
-                            </div>
-                            <div className="text-center p-4 bg-dark-700/50 rounded-lg">
-                                <div className="text-2xl font-bold text-orange-400">
-                                    ~{estimatedDuration}min
-                                </div>
-                                <div className="text-sm text-gray-400">Est. Duration</div>
-                            </div>
-                        </div>
-
-                        <div className="flex justify-center">
+                        <div className="text-center">
                             <button
                                 type="submit"
                                 disabled={disabled}
                                 className={`
-                                    flex items-center gap-3 px-8 py-4 rounded-lg font-semibold text-lg
-                                    transition-all duration-200 transform
+                                    px-8 py-4 rounded-xl font-semibold text-lg flex items-center justify-center space-x-3 transition-all duration-300 min-w-[250px] mx-auto
                                     ${disabled
-                                        ? 'bg-gray-600 text-gray-400 cursor-not-allowed'
-                                        : 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white hover:from-indigo-700 hover:to-purple-700 hover:scale-105 hover:shadow-lg'
+                                        ? 'bg-slate-600 text-slate-400 cursor-not-allowed'
+                                        : 'bg-gradient-to-r from-blue-600 to-purple-600 text-white hover:from-blue-700 hover:to-purple-700 hover:scale-105 hover:shadow-lg'
                                     }
                                 `}
                             >
@@ -592,13 +812,111 @@ const ConfigurationPage = ({ onBenchmarkStart }) => {
                                     <>
                                         <Play size={20} />
                                         Start Benchmark
+                                        {(watchedValues.algorithms || []).length > 0 && (watchedValues.languages || []).length > 0 && (
+                                            <span className="text-sm opacity-75">
+                                                ({(watchedValues.algorithms || []).length}×{(watchedValues.languages || []).length}×{watchedValues.runs || 1} tests)
+                                            </span>
+                                        )}
                                     </>
                                 )}
                             </button>
                         </div>
+
+                        {/* Quick Start Suggestions */}
+                        {(watchedValues.algorithms || []).length === 0 && (watchedValues.languages || []).length === 0 && (
+                            <div className="mt-6 text-center">
+                                <div className="text-slate-300 mb-3 flex items-center justify-center">
+                                    <Target className="w-4 h-4 mr-2" />
+                                    Quick start suggestions:
+                                </div>
+                                <div className="flex flex-wrap justify-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setValue('algorithms', ['RSA-KEM', 'Ed25519']);
+                                            setValue('languages', ['python']);
+                                            setValue('runs', 5);
+                                        }}
+                                        className="px-3 py-2 text-sm bg-blue-600/20 text-blue-300 border border-blue-500/50 rounded-lg hover:bg-blue-600/30 transition-colors"
+                                    >
+                                        🚀 Quick Test (5 runs)
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setValue('algorithms', ['RSA-KEM', 'RSA-PSS', 'ML-KEM', 'ML-DSA']);
+                                            setValue('languages', ['python', 'go']);
+                                            setValue('runs', 10);
+                                        }}
+                                        className="px-3 py-2 text-sm bg-purple-600/20 text-purple-300 border border-purple-500/50 rounded-lg hover:bg-purple-600/30 transition-colors"
+                                    >
+                                        🔬 Comprehensive (10 runs)
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setValue('algorithms', algorithmOptions.map(a => a.id));
+                                            setValue('languages', languageOptions.map(l => l.id));
+                                            setValue('runs', 25);
+                                        }}
+                                        className="px-3 py-2 text-sm bg-orange-600/20 text-orange-300 border border-orange-500/50 rounded-lg hover:bg-orange-600/30 transition-colors"
+                                    >
+                                        🏆 Full Suite (25 runs)
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
                     </motion.div>
                 </form>
             </div>
+
+            {/* Custom CSS for better slider styling */}
+            <style jsx>{`
+                .slider {
+                    -webkit-appearance: none;
+                    appearance: none;
+                    background: #475569;
+                    outline: none;
+                    border-radius: 6px;
+                    height: 12px;
+                }
+                .slider::-webkit-slider-thumb {
+                    -webkit-appearance: none;
+                    appearance: none;
+                    width: 24px;
+                    height: 24px;
+                    border-radius: 50%;
+                    background: #f97316;
+                    cursor: pointer;
+                    border: 3px solid #fff;
+                    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+                    transition: all 0.2s ease;
+                }
+                .slider::-webkit-slider-thumb:hover {
+                    background: #ea580c;
+                    transform: scale(1.1);
+                }
+                .slider::-moz-range-thumb {
+                    width: 24px;
+                    height: 24px;
+                    border-radius: 50%;
+                    background: #f97316;
+                    cursor: pointer;
+                    border: 3px solid #fff;
+                    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+                    transition: all 0.2s ease;
+                }
+                .slider::-moz-range-thumb:hover {
+                    background: #ea580c;
+                    transform: scale(1.1);
+                }
+                .slider::-moz-range-track {
+                    background: #475569;
+                    height: 12px;
+                    border-radius: 6px;
+                }
+            `}</style>
         </div>
     );
 };

@@ -6,7 +6,6 @@ toolchain go1.24.6
 
 require (
 	github.com/cloudflare/circl v1.6.0
-	github.com/open-quantum-safe/liboqs-go v0.0.0-20250119172907-28b5301df438
 )
 
 require (

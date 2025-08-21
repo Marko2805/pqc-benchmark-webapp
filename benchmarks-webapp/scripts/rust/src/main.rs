@@ -7,17 +7,17 @@ use clap::{Arg, Command};
 use serde::{Serialize};
 use csv::Writer;
 use chrono::{DateTime, Utc};
-use rsa::signature::SignatureEncoding;
 
 // FIXED: Correct RSA imports with required traits
 use rsa::{RsaPrivateKey, RsaPublicKey, Oaep};
 use rsa::pkcs8::{EncodePrivateKey, EncodePublicKey}; // Import required traits
 use rsa::sha2::Sha256;
+use rsa::signature::SignatureEncoding;
+
 
 // Other cryptographic imports
 use p256::ecdh::EphemeralSecret as P256EphemeralSecret;
 use p256::elliptic_curve::sec1::ToEncodedPoint;
-use p256::PublicKey as P256PublicKey;
 use ed25519_dalek::{SigningKey, Signature, Signer, Verifier};
 
 // liboqs for post-quantum cryptography
@@ -181,7 +181,7 @@ fn benchmark_rsa_kem(key_size: usize, num_runs: usize, input_data: &[u8]) -> Res
     
     println!("  Using shared secret size: {} bytes", shared_secret_size);
 
-    for _run in 0..num_runs {
+    for run in 0..num_runs {  // ✅ FIXED: Changed from _run to run
         println!("  Run {}/{}...", run + 1, num_runs);
 
         // Key Generation
@@ -192,7 +192,7 @@ fn benchmark_rsa_kem(key_size: usize, num_runs: usize, input_data: &[u8]) -> Res
         keygen_times.push(start.elapsed());
 
         // Calculate key sizes on first run
-        if run == 0 {
+        if run == 0 {  // ✅ FIXED: Now using run variable
             let private_der = private_key.to_pkcs8_der()?;
             let public_der = public_key.to_public_key_der()?;
             private_key_size = private_der.as_bytes().len();
@@ -208,7 +208,7 @@ fn benchmark_rsa_kem(key_size: usize, num_runs: usize, input_data: &[u8]) -> Res
         let ciphertext = public_key.encrypt(&mut rng, padding, &shared_secret)?;
         encap_times.push(start.elapsed());
 
-        if run == 0 {
+        if run == 0 {  // ✅ FIXED: Now using run variable
             ciphertext_size = ciphertext.len();
         }
 
@@ -282,7 +282,7 @@ fn benchmark_rsa_pss(key_size: usize, num_runs: usize, input_data: &[u8]) -> Res
     let mut private_key_size = 0;
     let mut signature_size = 0;
 
-    for _run in 0..num_runs {
+    for run in 0..num_runs {  // ✅ FIXED: Changed from _run to run
         println!("  Run {}/{}...", run + 1, num_runs);
 
         // Key Generation
@@ -293,7 +293,7 @@ fn benchmark_rsa_pss(key_size: usize, num_runs: usize, input_data: &[u8]) -> Res
         keygen_times.push(start.elapsed());
 
         // Calculate key sizes on first run
-        if run == 0 {
+        if run == 0 {  // ✅ FIXED: Now using run variable
             let private_der = private_key.to_pkcs8_der()?;
             let public_der = public_key.to_public_key_der()?;
             private_key_size = private_der.as_bytes().len();
@@ -309,7 +309,7 @@ fn benchmark_rsa_pss(key_size: usize, num_runs: usize, input_data: &[u8]) -> Res
         let signature = signing_key.sign_with_rng(&mut rng, input_data);
         sign_times.push(start.elapsed());
 
-        if run == 0 {
+        if run == 0 {  // ✅ FIXED: Now using run variable
             signature_size = signature.to_bytes().len();
         }
 
@@ -363,6 +363,7 @@ fn benchmark_rsa_pss(key_size: usize, num_runs: usize, input_data: &[u8]) -> Res
     Ok(result)
 }
 
+// ✅ FIXED: Ed25519 implementation with correct key generation
 fn benchmark_ed25519(num_runs: usize, input_data: &[u8]) -> Result<BenchmarkResult, Box<dyn Error>> {
     println!("Benchmarking Signature: Ed25519");
     
@@ -370,34 +371,30 @@ fn benchmark_ed25519(num_runs: usize, input_data: &[u8]) -> Result<BenchmarkResu
     let mut sign_times = Vec::new();
     let mut verify_times = Vec::new();
     
-    let mut public_key_size = 0;
-    let mut private_key_size = 0;
-    let mut signature_size = 0;
+    let public_key_size = 32;
+    let private_key_size = 32;
+    let signature_size = 64;
 
-    for _run in 0..num_runs {
-        // Key Generation
+    for run in 0..num_runs {  // ✅ FIXED: Changed from _run to run
+        println!("  Run {}/{}...", run + 1, num_runs);
+
+        // Key Generation - ✅ FIXED: Proper Ed25519 key generation
         let start = Instant::now();
         let mut rng = OsRng;
-        let keypair = SigningKey::generate(&mut rng);
+        let mut secret_bytes = [0u8; 32];
+        rng.fill_bytes(&mut secret_bytes);
+        let signing_key = SigningKey::from_bytes(&secret_bytes);
+        let verifying_key = signing_key.verifying_key();
         keygen_times.push(start.elapsed());
-
-        if run == 0 {
-            public_key_size = keypair.public.as_bytes().len();
-            private_key_size = keypair.secret.as_bytes().len();
-        }
 
         // Signing
         let start = Instant::now();
-        let signature: Signature = keypair.sign(input_data);
+        let signature: Signature = signing_key.sign(input_data);
         sign_times.push(start.elapsed());
-
-        if run == 0 {
-            signature_size = signature.to_bytes().len();
-        }
 
         // Verification
         let start = Instant::now();
-        let verification_result = keypair.public.verify(input_data, &signature);
+        let verification_result = verifying_key.verify(input_data, &signature);
         verify_times.push(start.elapsed());
 
         if verification_result.is_err() {
@@ -456,7 +453,9 @@ fn benchmark_ecdh_p256(num_runs: usize, input_data: &[u8]) -> Result<BenchmarkRe
     let mut private_key_size = 0;
     let mut shared_secret_size = 0;
 
-    for _run in 0..num_runs {
+    for run in 0..num_runs {  // ✅ FIXED: Changed from _run to run
+        println!("  Run {}/{}...", run + 1, num_runs);
+
         // Key Generation (Alice)
         let start = Instant::now();
         let alice_secret = P256EphemeralSecret::random(&mut OsRng);
@@ -467,7 +466,7 @@ fn benchmark_ecdh_p256(num_runs: usize, input_data: &[u8]) -> Result<BenchmarkRe
         let bob_secret = P256EphemeralSecret::random(&mut OsRng);
         let bob_public = bob_secret.public_key();
 
-        if run == 0 {
+        if run == 0 {  // ✅ FIXED: Now using run variable
             public_key_size = alice_public.as_affine().to_encoded_point(false).as_bytes().len();
             private_key_size = 32; // P256 private key is 32 bytes
         }
@@ -477,7 +476,7 @@ fn benchmark_ecdh_p256(num_runs: usize, input_data: &[u8]) -> Result<BenchmarkRe
         let alice_shared_secret = alice_secret.diffie_hellman(&bob_public);
         exchange_times.push(start.elapsed());
 
-        if run == 0 {
+        if run == 0 {  // ✅ FIXED: Now using run variable
             shared_secret_size = alice_shared_secret.raw_secret_bytes().len();
         }
 
@@ -527,7 +526,7 @@ fn benchmark_ecdh_p256(num_runs: usize, input_data: &[u8]) -> Result<BenchmarkRe
 }
 
 // liboqs post-quantum implementations
-    fn benchmark_kyber_kem(algorithm_name: &str, num_runs: usize, input_data: &[u8]) -> Result<BenchmarkResult, Box<dyn Error>> {
+fn benchmark_kyber_kem(algorithm_name: &str, num_runs: usize, input_data: &[u8]) -> Result<BenchmarkResult, Box<dyn Error>> {
     println!("Benchmarking KEM: {}", algorithm_name);
     
     let kem = oqs::kem::Kem::new(match algorithm_name {
@@ -546,7 +545,9 @@ fn benchmark_ecdh_p256(num_runs: usize, input_data: &[u8]) -> Result<BenchmarkRe
     let ciphertext_size = kem.length_ciphertext();
     let shared_secret_size = kem.length_shared_secret();
 
-    for _run in 0..num_runs {
+    for run in 0..num_runs {  // ✅ FIXED: Changed from _run to run
+        println!("  Run {}/{}...", run + 1, num_runs);
+
         // Key Generation
         let start = Instant::now();
         let (pk, sk) = kem.keypair()?;
@@ -607,9 +608,9 @@ fn benchmark_ecdh_p256(num_runs: usize, input_data: &[u8]) -> Result<BenchmarkRe
     println!();
 
     Ok(result)
-    }
+}
 
-    fn benchmark_dilithium_signature(algorithm_name: &str, num_runs: usize, input_data: &[u8]) -> Result<BenchmarkResult, Box<dyn Error>> {
+fn benchmark_dilithium_signature(algorithm_name: &str, num_runs: usize, input_data: &[u8]) -> Result<BenchmarkResult, Box<dyn Error>> {
     println!("Benchmarking Signature: {}", algorithm_name);
     
     let sig = oqs::sig::Sig::new(match algorithm_name {
@@ -627,7 +628,9 @@ fn benchmark_ecdh_p256(num_runs: usize, input_data: &[u8]) -> Result<BenchmarkRe
     let private_key_size = sig.length_secret_key();
     let signature_size = sig.length_signature();
 
-    for _run in 0..num_runs {
+    for run in 0..num_runs {  // ✅ FIXED: Changed from _run to run
+        println!("  Run {}/{}...", run + 1, num_runs);
+
         // Key Generation
         let start = Instant::now();
         let (pk, sk) = sig.keypair()?;
@@ -686,14 +689,14 @@ fn benchmark_ecdh_p256(num_runs: usize, input_data: &[u8]) -> Result<BenchmarkRe
     println!();
 
     Ok(result)
-    }
+}
 
-    fn run_classical_benchmarks(
+fn run_classical_benchmarks(
     algorithms: &HashMap<String, Vec<String>>,
     num_runs: usize,
     input_manager: &InputManager,
     results: &mut Vec<BenchmarkResult>,
-    ) {
+) {
     if let Some(classical_algs) = algorithms.get("classical") {
         println!("\n=== Classical Cryptography Benchmarks ===");
         
@@ -737,14 +740,14 @@ fn benchmark_ecdh_p256(num_runs: usize, input_data: &[u8]) -> Result<BenchmarkRe
             }
         }
     }
-    }
+}
 
-    fn run_postquantum_benchmarks(
+fn run_postquantum_benchmarks(
     algorithms: &HashMap<String, Vec<String>>,
     num_runs: usize,
     input_manager: &InputManager,
     results: &mut Vec<BenchmarkResult>,
-    ) {
+) {
     if let Some(pq_algs) = algorithms.get("postQuantum") {
         println!("\n=== Post-Quantum Cryptography Benchmarks ===");
         
@@ -798,9 +801,9 @@ fn benchmark_ecdh_p256(num_runs: usize, input_data: &[u8]) -> Result<BenchmarkRe
             println!("Note: SPHINCS+ algorithms require additional liboqs support");
         }
     }
-    }
+}
 
-    fn should_run_algorithm(algorithms: &[String], algorithm: &str) -> bool {
+fn should_run_algorithm(algorithms: &[String], algorithm: &str) -> bool {
     if algorithms.is_empty() {
         return true;
     }
@@ -811,14 +814,14 @@ fn benchmark_ecdh_p256(num_runs: usize, input_data: &[u8]) -> Result<BenchmarkRe
         }
     }
     false
-    }
+}
 
-    fn export_to_csv(
+fn export_to_csv(
     results: &[BenchmarkResult],
     output_dir: &str,
     filename_prefix: &str,
     input_manager: &InputManager,
-    ) -> Result<String, Box<dyn Error>> {
+) -> Result<String, Box<dyn Error>> {
     // Create output directory if it doesn't exist
     fs::create_dir_all(output_dir)?;
 
@@ -890,22 +893,22 @@ fn benchmark_ecdh_p256(num_runs: usize, input_data: &[u8]) -> Result<BenchmarkRe
     fs::write(&json_path, serde_json::to_string_pretty(&input_info)?)?;
 
     println!("Results exported to {} ({} bytes)", csv_path, 
-                fs::metadata(&csv_path)?.len());
+             fs::metadata(&csv_path)?.len());
     println!("Input information exported to {}", json_path);
 
     Ok(csv_path)
-    }
+}
 
-    fn check_library_availability() {
+fn check_library_availability() {
     println!("\nLibrary availability:");
     println!("  rsa: ✅ Available");
     println!("  p256/p384/p521: ✅ Available");
     println!("  ed25519-dalek: ✅ Available");
     println!("  liboqs-rust: ✅ Available");
     println!();
-    }
+}
 
-    fn main() -> Result<(), Box<dyn Error>> {
+fn main() -> Result<(), Box<dyn Error>> {
     let matches = Command::new("Rust Cryptographic Benchmarks")
         .version("3.0.0")
         .about("Windows-compatible cryptographic benchmark runner")
@@ -1038,4 +1041,4 @@ fn benchmark_ecdh_p256(num_runs: usize, input_data: &[u8]) -> Result<BenchmarkRe
     }
 
     Ok(())
-    }
+}

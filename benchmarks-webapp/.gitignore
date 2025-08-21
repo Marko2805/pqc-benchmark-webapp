@@ -7,7 +7,7 @@
 backend/node_modules/
 backend/package-lock.json
 
-# Frontend dependencies
+# Frontend dependencies  
 frontend/node_modules/
 frontend/package-lock.json
 
@@ -26,6 +26,30 @@ scripts/rust/Cargo.lock
 # Go compiled binaries
 scripts/go/*.exe
 scripts/go/go.mod.sum
+scripts/go/benchmark_runner
+scripts/go/benchmark_runner.exe
+
+# ====== PYTHON CACHE ======
+scripts/python/__pycache__/
+scripts/python/*.pyc
+scripts/python/*.pyo
+scripts/python/*.pyd
+scripts/python/.Python
+scripts/python/build/
+scripts/python/develop-eggs/
+scripts/python/dist/
+scripts/python/downloads/
+scripts/python/eggs/
+scripts/python/.eggs/
+scripts/python/lib/
+scripts/python/lib64/
+scripts/python/parts/
+scripts/python/sdist/
+scripts/python/var/
+scripts/python/wheels/
+scripts/python/*.egg-info/
+scripts/python/.installed.cfg
+scripts/python/*.egg
 
 # ====== BENCHMARK RESULTS ======
 # Résultats temporaires (peuvent être très volumineux)
@@ -48,6 +72,9 @@ backend/uploads/*
 # Variables d'environnement
 .env
 .env.local
+.env.development.local
+.env.test.local
+.env.production.local
 
 # Secrets de configuration
 config/secrets.json
@@ -85,9 +112,109 @@ auto-save-list
 tramp
 .\#*
 
+# ====== OS GENERATED FILES ======
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.cab
+*.msi
+*.msix
+*.msm
+*.msp
+*.lnk
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon
+._*
+.DocumentRevisions-V100
+.fseventsd
+.Spotlight-V100
+.TemporaryItems
+.Trashes
+.VolumeIcon.icns
+.com.apple.timemachine.donotpresent
+.AppleDB
+.AppleDesktop
+Network Trash Folder
+Temporary Items
+.apdisk
+
+# Linux
+*~
+.fuse_hidden*
+.directory
+.Trash-*
+.nfs*
+
+# ====== FRONTEND BUILD ======
+# Production builds
+frontend/build/
+frontend/dist/
+frontend/.next/
+frontend/out/
+
+# Static files generated
+frontend/public/static/generated/
+
+# ====== TESTING ======
+# Coverage reports
+coverage/
+*.lcov
+.nyc_output
+
+# Jest
+.jest/
+
+# ====== DOCUMENTATION ======
+# Documentation builds
+docs/_build/
+docs/site/
+
+# ====== TEMPORARY FILES ======
+# Temporary directories
+tmp/
+temp/
+.tmp/
+
 # Lock files (except for production dependencies)
 yarn.lock
 pnpm-lock.yaml
+
+# ====== DOCKER ======
+# Docker files (si utilisés)
+.dockerignore
+docker-compose.override.yml
+
+# ====== CERTIFICATES & KEYS ======
+# SSL certificates
+*.crt
+*.key
+*.pem
+*.p12
+*.pfx
+
+# ====== PERFORMANCE DATA ======
+# Profiling data
+*.prof
+*.trace
+
+# ====== ARCHIVE FILES ======
+# Compressed files
+*.zip
+*.tar.gz
+*.rar
+*.7z
+
+# ====== DEVELOPMENT DATABASES ======
+# SQLite databases
+*.db
+*.sqlite
+*.sqlite3
 
 # ====== KEEP IMPORTANT DIRECTORIES ======
 # Garder certains dossiers vides avec un .gitkeep

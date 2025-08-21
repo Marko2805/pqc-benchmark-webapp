@@ -117,7 +117,7 @@ const MonitoringPage = ({ benchmark, onComplete, onReset }) => {
             className="text-center mb-8"
           >
             <h1 className="text-4xl font-bold text-white mb-2">
-              🔄 Benchmark In Progress
+              Benchmark In Progress
             </h1>
             <p className="text-gray-300">
               Running cryptographic performance tests across multiple languages

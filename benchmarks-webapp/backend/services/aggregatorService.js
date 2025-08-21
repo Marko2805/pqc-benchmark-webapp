@@ -1,487 +1,528 @@
-const fs = require('fs-extra');
+/**
+ * Service d'agrégation des résultats de benchmarks
+ * Corrigé pour calculer correctement les statistiques globales
+ */
+const fs = require('fs').promises;
 const path = require('path');
-const csv = require('csv-parser');
+const Papa = require('papaparse');
 
 class AggregatorService {
+    constructor() {
+        this.tempResultsPath = path.resolve('./temp_results');
+    }
+
     /**
-     * Agrège les résultats de tous les runners pour un benchmark
+     * ✅ AGRÈGE LES RÉSULTATS DE PLUSIEURS FICHIERS CSV
      */
-    async aggregateResults(benchmarkId, outputDir) {
-        console.log(`📊 Aggregating results for benchmark ${benchmarkId}`);
-
+    async aggregateResults(benchmarkDirectory) {
         try {
-            // Vérifier que le dossier existe
-            if (!await fs.pathExists(outputDir)) {
-                throw new Error(`Output directory not found: ${outputDir}`);
-            }
+            console.log(`📊 Aggregating results from: ${benchmarkDirectory}`);
 
-            // Lister tous les fichiers CSV dans le dossier
-            const files = await fs.readdir(outputDir);
-            const csvFiles = files.filter(file => file.endsWith('.csv'));
+            // Lire tous les fichiers CSV
+            const files = await fs.readdir(benchmarkDirectory);
+            const csvFiles = files.filter(file => file.endsWith('.csv') && !file.includes('aggregated'));
 
             console.log(`📄 Found ${csvFiles.length} CSV files: ${csvFiles.join(', ')}`);
 
-            if (csvFiles.length === 0) {
-                return {
-                    benchmarkId,
-                    status: 'no_results',
-                    message: 'No CSV result files found',
-                    data: {
-                        summary: { total_algorithms: 0, total_runs: 0 },
-                        by_language: {},
-                        by_algorithm: {},
-                        comparative: []
-                    }
-                };
-            }
-
-            // Charger et parser tous les fichiers CSV
             const allResults = [];
-            const resultsByLanguage = {};
+            const languageStats = {};
 
+            // Traiter chaque fichier CSV
             for (const csvFile of csvFiles) {
-                const filePath = path.join(outputDir, csvFile);
+                const language = this.extractLanguageFromFilename(csvFile);
                 console.log(`📖 Reading ${csvFile}...`);
 
-                try {
-                    const fileResults = await this.parseCsvFile(filePath);
+                const csvPath = path.join(benchmarkDirectory, csvFile);
+                const csvContent = await fs.readFile(csvPath, 'utf8');
 
-                    // Déterminer le langage depuis le nom du fichier
-                    let language = 'unknown';
-                    if (csvFile.includes('python')) language = 'python';
-                    else if (csvFile.includes('go')) language = 'go';
-                    else if (csvFile.includes('rust')) language = 'rust';
-
-                    // Ajouter le langage à chaque résultat
-                    const resultsWithLanguage = fileResults.map(result => ({
-                        ...result,
-                        language: result.language || language
-                    }));
-
-                    allResults.push(...resultsWithLanguage);
-                    resultsByLanguage[language] = resultsWithLanguage;
-
-                    console.log(`✅ Loaded ${fileResults.length} results from ${csvFile} (${language})`);
-                } catch (error) {
-                    console.error(`❌ Error reading ${csvFile}:`, error.message);
-                }
-            }
-
-            if (allResults.length === 0) {
-                return {
-                    benchmarkId,
-                    status: 'no_data',
-                    message: 'No valid data found in CSV files',
-                    data: {
-                        summary: { total_algorithms: 0, total_runs: 0 },
-                        by_language: {},
-                        by_algorithm: {},
-                        comparative: []
-                    }
-                };
-            }
-
-            // Créer l'agrégation
-            const aggregation = await this.createAggregation(allResults, resultsByLanguage);
-
-            console.log(`📈 Aggregation complete: ${allResults.length} total results`);
-
-            return {
-                benchmarkId,
-                status: 'success',
-                timestamp: new Date().toISOString(),
-                data: aggregation
-            };
-
-        } catch (error) {
-            console.error(`❌ Aggregation error for ${benchmarkId}:`, error);
-            return {
-                benchmarkId,
-                status: 'error',
-                error: error.message,
-                data: {
-                    summary: { total_algorithms: 0, total_runs: 0 },
-                    by_language: {},
-                    by_algorithm: {},
-                    comparative: []
-                }
-            };
-        }
-    }
-
-    /**
-     * Parse un fichier CSV et retourne les résultats
-     */
-    async parseCsvFile(filePath) {
-        return new Promise((resolve, reject) => {
-            const results = [];
-
-            fs.createReadStream(filePath)
-                .pipe(csv())
-                .on('data', (data) => {
-                    // Nettoyer et convertir les données numériques
-                    const cleanedData = this.cleanCsvRow(data);
-                    if (cleanedData) {
-                        results.push(cleanedData);
-                    }
-                })
-                .on('end', () => {
-                    resolve(results);
-                })
-                .on('error', (error) => {
-                    reject(error);
+                const parsed = Papa.parse(csvContent, {
+                    header: true,
+                    skipEmptyLines: true,
+                    dynamicTyping: true
                 });
-        });
-    }
 
-    /**
-     * Nettoie et valide une ligne CSV
-     */
-    cleanCsvRow(row) {
-        try {
-            // Fonction helper pour convertir en nombre
-            const toNumber = (value) => {
-                if (value === null || value === undefined || value === '') return null;
-                const num = parseFloat(value);
-                return isNaN(num) ? null : num;
+                if (parsed.errors.length > 0) {
+                    console.warn(`⚠️ CSV parsing errors in ${csvFile}:`, parsed.errors);
+                }
+
+                // Nettoyer et normaliser les données
+                const cleanedResults = parsed.data.map(row => this.cleanResult(row, language));
+                allResults.push(...cleanedResults);
+
+                console.log(`✅ Loaded ${cleanedResults.length} results from ${language}`);
+
+                // Calculer les stats par langage
+                languageStats[language] = this.calculateLanguageStats(cleanedResults);
+            }
+
+            console.log(`📈 Total results loaded: ${allResults.length}`);
+
+            // Créer les données agrégées avec les bonnes statistiques
+            const aggregatedData = {
+                all_results: allResults,
+                summary: this.createSummaryFromResults(allResults),
+                by_language: this.organizeByLanguage(allResults),
+                by_algorithm: this.organizeByAlgorithm(allResults),
+                comparison: this.generateComparison(allResults),
+                statistics: this.calculateGlobalStatistics(allResults),
+                timestamp: new Date().toISOString()
             };
 
-            const toInteger = (value) => {
-                if (value === null || value === undefined || value === '') return null;
-                const num = parseInt(value);
-                return isNaN(num) ? null : num;
-            };
+            return aggregatedData;
 
-            return {
-                algorithm: row.algorithm || '',
-                type: row.type || '',
-                subtype: row.subtype || '',
-                language: row.language || '',
-                input_type: row.input_type || '',
-                input_size_bytes: toInteger(row.input_size_bytes),
-
-                // Temps de génération de clés
-                keygen_avg: toNumber(row.keygen_avg),
-                keygen_std: toNumber(row.keygen_std),
-
-                // Signature
-                sign_avg: toNumber(row.sign_avg),
-                sign_std: toNumber(row.sign_std),
-                verify_avg: toNumber(row.verify_avg),
-                verify_std: toNumber(row.verify_std),
-
-                // Chiffrement
-                encrypt_avg: toNumber(row.encrypt_avg),
-                encrypt_std: toNumber(row.encrypt_std),
-                decrypt_avg: toNumber(row.decrypt_avg),
-                decrypt_std: toNumber(row.decrypt_std),
-
-                // Tailles
-                public_key_size: toInteger(row.public_key_size),
-                private_key_size: toInteger(row.private_key_size),
-                signature_size: toInteger(row.signature_size),
-                ciphertext_size: toInteger(row.ciphertext_size)
-            };
         } catch (error) {
-            console.warn(`⚠️ Error cleaning CSV row:`, error.message);
-            return null;
+            console.error(`❌ Error in aggregateResults:`, error);
+            throw error;
         }
     }
 
     /**
-     * Crée l'agrégation des données
+     * ✅ CALCULE LES STATISTIQUES GLOBALES CORRECTEMENT
      */
-    async createAggregation(allResults, resultsByLanguage) {
-        // Résumé général
-        const summary = {
-            total_algorithms: new Set(allResults.map(r => r.algorithm)).size,
-            total_runs: allResults.length,
-            languages: Object.keys(resultsByLanguage),
-            algorithm_types: [...new Set(allResults.map(r => r.type))],
-            subtypes: [...new Set(allResults.map(r => r.subtype))]
-        };
+    calculateGlobalStatistics(allResults) {
+        if (!allResults || allResults.length === 0) {
+            return {
+                total_algorithms: 0,
+                total_time: 0,
+                total_languages: 0,
+                total_results: 0,
+                kem_algorithms: 0,
+                signature_algorithms: 0,
+                classical_algorithms: 0,
+                post_quantum_algorithms: 0,
+                avg_overhead: 0
+            };
+        }
 
-        // Grouper par algorithme pour comparaison
-        const byAlgorithm = {};
+        // Extraire les algorithmes uniques
+        const uniqueAlgorithms = [...new Set(allResults.map(r => r.algorithm))].filter(Boolean);
+        const uniqueLanguages = [...new Set(allResults.map(r => r.language))].filter(Boolean);
+
+        // Calculer le temps total
+        let totalTime = 0;
         allResults.forEach(result => {
-            if (!byAlgorithm[result.algorithm]) {
-                byAlgorithm[result.algorithm] = [];
-            }
-            byAlgorithm[result.algorithm].push(result);
+            totalTime += (parseFloat(result.keygen_avg) || 0);
+            totalTime += (parseFloat(result.sign_avg) || parseFloat(result.encrypt_avg) || 0);
+            totalTime += (parseFloat(result.verify_avg) || parseFloat(result.decrypt_avg) || 0);
         });
 
-        // Créer les données comparatives
-        const comparative = [];
-        for (const [algorithm, results] of Object.entries(byAlgorithm)) {
-            const algorithmComparison = {
-                algorithm,
-                type: results[0]?.type,
-                subtype: results[0]?.subtype,
-                languages: {}
-            };
+        // Compter les types d'algorithmes
+        const kemResults = allResults.filter(r =>
+            r.subtype === 'KEM' ||
+            (r.algorithm && (r.algorithm.includes('KEM') || r.algorithm.includes('ECDH') || r.algorithm.includes('Kyber')))
+        );
 
-            // Grouper par langage
-            const byLang = {};
-            results.forEach(r => {
-                if (!byLang[r.language]) byLang[r.language] = [];
-                byLang[r.language].push(r);
-            });
+        const signatureResults = allResults.filter(r =>
+            r.subtype === 'Signature' ||
+            (r.algorithm && (r.algorithm.includes('PSS') || r.algorithm.includes('Ed25519') ||
+                r.algorithm.includes('Dilithium') || r.algorithm.includes('Falcon') || r.algorithm.includes('SPHINCS')))
+        );
 
-            // Calculer les moyennes par langage
-            for (const [lang, langResults] of Object.entries(byLang)) {
-                algorithmComparison.languages[lang] = this.calculateAverages(langResults);
-            }
+        const classicalResults = allResults.filter(r => r.type === 'Classical');
+        const postQuantumResults = allResults.filter(r => r.type === 'Post-Quantum');
 
-            comparative.push(algorithmComparison);
-        }
-
-        // Statistiques par langage
-        const languageStats = {};
-        for (const [language, results] of Object.entries(resultsByLanguage)) {
-            languageStats[language] = {
-                total_algorithms: results.length,
-                algorithms: [...new Set(results.map(r => r.algorithm))],
-                performance: this.calculateLanguagePerformance(results),
-                key_sizes: this.calculateKeySizeStats(results),
-                operation_times: this.calculateOperationStats(results)
-            };
-        }
-
-        return {
-            summary,
-            by_language: languageStats,
-            by_algorithm: byAlgorithm,
-            comparative,
-            raw_data: allResults
-        };
-    }
-
-    /**
-     * Calcule les moyennes pour un ensemble de résultats
-     */
-    calculateAverages(results) {
-        if (!results || results.length === 0) return null;
-
-        const validResults = results.filter(r => r);
-        if (validResults.length === 0) return null;
-
-        const avg = (values) => {
-            const validValues = values.filter(v => v !== null && v !== undefined && !isNaN(v));
-            return validValues.length > 0 ? validValues.reduce((a, b) => a + b, 0) / validValues.length : null;
-        };
-
-        const first = validResults[0];
-        return {
-            algorithm: first.algorithm,
-            type: first.type,
-            subtype: first.subtype,
-            language: first.language,
-
-            // Moyennes des temps
-            keygen_avg: avg(validResults.map(r => r.keygen_avg)),
-            sign_avg: avg(validResults.map(r => r.sign_avg)),
-            verify_avg: avg(validResults.map(r => r.verify_avg)),
-            encrypt_avg: avg(validResults.map(r => r.encrypt_avg)),
-            decrypt_avg: avg(validResults.map(r => r.decrypt_avg)),
-
-            // Tailles (prendre la première valeur valide)
-            public_key_size: first.public_key_size,
-            private_key_size: first.private_key_size,
-            signature_size: first.signature_size,
-            ciphertext_size: first.ciphertext_size,
-
-            sample_count: validResults.length
-        };
-    }
-
-    /**
-     * Calcule les performances globales par langage
-     */
-    calculateLanguagePerformance(results) {
-        const validResults = results.filter(r => r);
-        if (validResults.length === 0) return null;
-
-        // Calculer les temps totaux moyens
-        const totalTimes = validResults.map(r => {
-            let total = 0;
-            if (r.keygen_avg) total += r.keygen_avg;
-            if (r.sign_avg) total += r.sign_avg;
-            if (r.verify_avg) total += r.verify_avg;
-            if (r.encrypt_avg) total += r.encrypt_avg;
-            if (r.decrypt_avg) total += r.decrypt_avg;
-            return total;
-        }).filter(t => t > 0);
-
-        const avgTotalTime = totalTimes.length > 0
-            ? totalTimes.reduce((a, b) => a + b, 0) / totalTimes.length
+        // Calculer l'overhead moyen pour les KEM
+        const avgOverhead = kemResults.length > 0
+            ? kemResults.reduce((sum, r) => sum + (parseFloat(r.ciphertext_overhead_bytes) || 0), 0) / kemResults.length
             : 0;
 
         return {
-            average_total_time: avgTotalTime,
-            fastest_algorithm: this.findFastestAlgorithm(validResults),
-            slowest_algorithm: this.findSlowestAlgorithm(validResults)
+            total_algorithms: uniqueAlgorithms.length,
+            total_time: totalTime,
+            total_languages: uniqueLanguages.length,
+            total_results: allResults.length,
+            kem_algorithms: [...new Set(kemResults.map(r => r.algorithm))].length,
+            signature_algorithms: [...new Set(signatureResults.map(r => r.algorithm))].length,
+            classical_algorithms: [...new Set(classicalResults.map(r => r.algorithm))].length,
+            post_quantum_algorithms: [...new Set(postQuantumResults.map(r => r.algorithm))].length,
+            avg_overhead: avgOverhead,
+            unique_algorithms: uniqueAlgorithms,
+            unique_languages: uniqueLanguages
         };
     }
 
     /**
-     * Trouve l'algorithme le plus rapide
+     * ✅ NETTOIE ET NORMALISE UN RÉSULTAT
      */
-    findFastestAlgorithm(results) {
-        let fastest = null;
-        let minTime = Infinity;
+    cleanResult(row, language) {
+        const cleanRow = {};
 
-        results.forEach(r => {
-            let totalTime = 0;
-            if (r.keygen_avg) totalTime += r.keygen_avg;
-            if (r.sign_avg) totalTime += r.sign_avg;
-            if (r.verify_avg) totalTime += r.verify_avg;
-            if (r.encrypt_avg) totalTime += r.encrypt_avg;
-            if (r.decrypt_avg) totalTime += r.decrypt_avg;
+        // Normaliser les clés et valeurs
+        Object.entries(row).forEach(([key, value]) => {
+            // Nettoyer la clé
+            const cleanKey = key.trim().toLowerCase().replace(/\s+/g, '_');
 
-            if (totalTime > 0 && totalTime < minTime) {
-                minTime = totalTime;
-                fastest = {
-                    algorithm: r.algorithm,
-                    total_time: totalTime
-                };
+            // Nettoyer la valeur
+            let cleanValue = value;
+            if (typeof value === 'string') {
+                cleanValue = value.trim();
+                // Convertir les nombres
+                if (/^\d*\.?\d+$/.test(cleanValue)) {
+                    cleanValue = parseFloat(cleanValue);
+                }
             }
+
+            // Assigner la valeur nettoyée
+            cleanRow[cleanKey] = cleanValue;
         });
 
-        return fastest;
+        // Ajouter le langage si pas présent
+        if (!cleanRow.language) {
+            cleanRow.language = language;
+        }
+
+        // Normaliser les noms de champs communs
+        const fieldMappings = {
+            'keygen_avg': ['key_generation_avg', 'keygen_time', 'key_gen_avg'],
+            'sign_avg': ['signing_avg', 'sign_time'],
+            'verify_avg': ['verification_avg', 'verify_time'],
+            'encrypt_avg': ['encryption_avg', 'encrypt_time', 'encapsulation_avg'],
+            'decrypt_avg': ['decryption_avg', 'decrypt_time', 'decapsulation_avg']
+        };
+
+        Object.entries(fieldMappings).forEach(([standardName, variations]) => {
+            variations.forEach(variation => {
+                if (cleanRow[variation] !== undefined && cleanRow[standardName] === undefined) {
+                    cleanRow[standardName] = cleanRow[variation];
+                }
+            });
+        });
+
+        return cleanRow;
     }
 
     /**
-     * Trouve l'algorithme le plus lent
+     * ✅ CRÉE UN SUMMARY DEPUIS LES RÉSULTATS
      */
-    findSlowestAlgorithm(results) {
-        let slowest = null;
-        let maxTime = 0;
+    createSummaryFromResults(results) {
+        if (!results || results.length === 0) {
+            return this.createEmptySummary();
+        }
 
-        results.forEach(r => {
-            let totalTime = 0;
-            if (r.keygen_avg) totalTime += r.keygen_avg;
-            if (r.sign_avg) totalTime += r.sign_avg;
-            if (r.verify_avg) totalTime += r.verify_avg;
-            if (r.encrypt_avg) totalTime += r.encrypt_avg;
-            if (r.decrypt_avg) totalTime += r.decrypt_avg;
-
-            if (totalTime > maxTime) {
-                maxTime = totalTime;
-                slowest = {
-                    algorithm: r.algorithm,
-                    total_time: totalTime
-                };
-            }
-        });
-
-        return slowest;
-    }
-
-    /**
-     * Calcule les statistiques de taille de clés
-     */
-    calculateKeySizeStats(results) {
-        const publicKeySizes = results.map(r => r.public_key_size).filter(s => s !== null);
-        const privateKeySizes = results.map(r => r.private_key_size).filter(s => s !== null);
+        const statistics = this.calculateGlobalStatistics(results);
 
         return {
-            public_key: {
-                average: publicKeySizes.length > 0 ? publicKeySizes.reduce((a, b) => a + b, 0) / publicKeySizes.length : 0,
-                min: publicKeySizes.length > 0 ? Math.min(...publicKeySizes) : 0,
-                max: publicKeySizes.length > 0 ? Math.max(...publicKeySizes) : 0
-            },
-            private_key: {
-                average: privateKeySizes.length > 0 ? privateKeySizes.reduce((a, b) => a + b, 0) / privateKeySizes.length : 0,
-                min: privateKeySizes.length > 0 ? Math.min(...privateKeySizes) : 0,
-                max: privateKeySizes.length > 0 ? Math.max(...privateKeySizes) : 0
-            }
+            total_runs: results.length,
+            total_algorithms: statistics.total_algorithms,
+            languages: statistics.total_languages,
+            totalTime: statistics.total_time,
+            algorithm_list: statistics.unique_algorithms,
+            language_list: statistics.unique_languages,
+            kem_count: statistics.kem_algorithms,
+            signature_count: statistics.signature_algorithms,
+            classical_count: statistics.classical_algorithms,
+            post_quantum_count: statistics.post_quantum_algorithms,
+            avg_keygen_time: this.calculateAverage(results, 'keygen_avg'),
+            avg_sign_time: this.calculateAverage(results, 'sign_avg'),
+            avg_verify_time: this.calculateAverage(results, 'verify_avg'),
+            avg_encrypt_time: this.calculateAverage(results, 'encrypt_avg'),
+            avg_decrypt_time: this.calculateAverage(results, 'decrypt_avg'),
+            statistics: statistics
         };
     }
 
     /**
-     * Calcule les statistiques d'opérations
+     * ✅ CRÉE UN SUMMARY VIDE
      */
-    calculateOperationStats(results) {
-        const operations = ['keygen_avg', 'sign_avg', 'verify_avg', 'encrypt_avg', 'decrypt_avg'];
-        const stats = {};
+    createEmptySummary() {
+        return {
+            total_runs: 0,
+            total_algorithms: 0,
+            languages: 0,
+            totalTime: 0,
+            algorithm_list: [],
+            language_list: [],
+            kem_count: 0,
+            signature_count: 0,
+            classical_count: 0,
+            post_quantum_count: 0,
+            avg_keygen_time: 0,
+            avg_sign_time: 0,
+            avg_verify_time: 0,
+            avg_encrypt_time: 0,
+            avg_decrypt_time: 0,
+            statistics: this.calculateGlobalStatistics([])
+        };
+    }
 
-        operations.forEach(op => {
-            const times = results.map(r => r[op]).filter(t => t !== null && t !== undefined);
-            if (times.length > 0) {
-                stats[op.replace('_avg', '')] = {
-                    average: times.reduce((a, b) => a + b, 0) / times.length,
-                    min: Math.min(...times),
-                    max: Math.max(...times),
-                    count: times.length
+    /**
+     * ✅ ORGANISE LES RÉSULTATS PAR LANGAGE
+     */
+    organizeByLanguage(allResults) {
+        const byLanguage = {};
+
+        allResults.forEach(result => {
+            const language = result.language || 'Unknown';
+            if (!byLanguage[language]) {
+                byLanguage[language] = [];
+            }
+            byLanguage[language].push(result);
+        });
+
+        // Calculer les statistiques pour chaque langage
+        const organized = {};
+        Object.entries(byLanguage).forEach(([language, results]) => {
+            if (results && results.length > 0) {
+                organized[language] = {
+                    total_results: results.length,
+                    algorithms: [...new Set(results.map(r => r.algorithm))],
+                    results: results,
+                    statistics: this.calculateLanguageStats(results),
+                    performance: this.calculatePerformanceStats(results)
                 };
             }
+        });
+
+        return organized;
+    }
+
+    /**
+     * ✅ CALCULE LES STATISTIQUES POUR UN LANGAGE
+     */
+    calculateLanguageStats(results) {
+        if (results.length === 0) return {};
+
+        const stats = {
+            total_algorithms: [...new Set(results.map(r => r.algorithm))].length,
+            avg_keygen_time: this.calculateAverage(results, 'keygen_avg'),
+            avg_sign_time: this.calculateAverage(results, 'sign_avg'),
+            avg_verify_time: this.calculateAverage(results, 'verify_avg'),
+            avg_encrypt_time: this.calculateAverage(results, 'encrypt_avg'),
+            avg_decrypt_time: this.calculateAverage(results, 'decrypt_avg'),
+            kem_algorithms: results.filter(r =>
+                r.subtype === 'KEM' ||
+                (r.algorithm && (r.algorithm.includes('KEM') || r.algorithm.includes('ECDH') || r.algorithm.includes('Kyber')))
+            ).length,
+            signature_algorithms: results.filter(r =>
+                r.subtype === 'Signature' ||
+                (r.algorithm && (r.algorithm.includes('PSS') || r.algorithm.includes('Ed25519') ||
+                    r.algorithm.includes('Dilithium') || r.algorithm.includes('Falcon') || r.algorithm.includes('SPHINCS')))
+            ).length
+        };
+
+        return stats;
+    }
+
+    /**
+     * ✅ CALCULE LES STATISTIQUES DE PERFORMANCE
+     */
+    calculatePerformanceStats(results) {
+        if (results.length === 0) return {};
+
+        // Trouver l'algorithme le plus rapide et le plus lent
+        const timings = results.map(r => {
+            const totalTime = (r.keygen_avg || 0) + (r.sign_avg || r.encrypt_avg || 0) + (r.verify_avg || r.decrypt_avg || 0);
+            return {
+                algorithm: r.algorithm,
+                total_time: totalTime,
+                keygen_time: r.keygen_avg || 0,
+                operation_time: r.sign_avg || r.encrypt_avg || 0,
+                verify_time: r.verify_avg || r.decrypt_avg || 0
+            };
+        }).filter(t => t.total_time > 0);
+
+        const fastest = timings.length > 0 ? timings.reduce((min, curr) => curr.total_time < min.total_time ? curr : min) : null;
+        const slowest = timings.length > 0 ? timings.reduce((max, curr) => curr.total_time > max.total_time ? curr : max) : null;
+
+        return {
+            fastest_algorithm: fastest,
+            slowest_algorithm: slowest,
+            average_total_time: timings.length > 0 ? timings.reduce((sum, t) => sum + t.total_time, 0) / timings.length : 0
+        };
+    }
+
+    /**
+     * ✅ ORGANISE LES RÉSULTATS PAR ALGORITHME
+     */
+    organizeByAlgorithm(allResults) {
+        const byAlgorithm = {};
+
+        allResults.forEach(result => {
+            const algorithm = result.algorithm;
+            if (!byAlgorithm[algorithm]) {
+                byAlgorithm[algorithm] = {
+                    algorithm: algorithm,
+                    type: result.type || result.algorithm_type || 'Unknown',
+                    subtype: result.subtype || 'Unknown',
+                    results: [],
+                    languages: [],
+                    statistics: {}
+                };
+            }
+
+            byAlgorithm[algorithm].results.push(result);
+
+            if (result.language && !byAlgorithm[algorithm].languages.includes(result.language)) {
+                byAlgorithm[algorithm].languages.push(result.language);
+            }
+        });
+
+        // Calculer les statistiques pour chaque algorithme
+        Object.keys(byAlgorithm).forEach(algorithm => {
+            const results = byAlgorithm[algorithm].results;
+            byAlgorithm[algorithm].statistics = this.calculateAlgorithmStats(results);
+        });
+
+        return byAlgorithm;
+    }
+
+    /**
+     * ✅ CALCULE LES STATISTIQUES POUR UN ALGORITHME
+     */
+    calculateAlgorithmStats(results) {
+        if (results.length === 0) return {};
+
+        const stats = {
+            total_implementations: results.length,
+            languages: [...new Set(results.map(r => r.language))],
+            performance_comparison: {}
+        };
+
+        // Grouper par langage pour comparaison
+        const byLanguage = {};
+        results.forEach(result => {
+            const lang = result.language || 'Unknown';
+            if (!byLanguage[lang]) {
+                byLanguage[lang] = [];
+            }
+            byLanguage[lang].push(result);
+        });
+
+        // Calculer les moyennes par langage
+        Object.entries(byLanguage).forEach(([language, langResults]) => {
+            const avgResult = langResults[0];
+            stats.performance_comparison[language] = {
+                keygen_time: avgResult.keygen_avg || 0,
+                sign_time: avgResult.sign_avg || 0,
+                verify_time: avgResult.verify_avg || 0,
+                encrypt_time: avgResult.encrypt_avg || 0,
+                decrypt_time: avgResult.decrypt_avg || 0,
+                public_key_size: avgResult.public_key_size || 0,
+                private_key_size: avgResult.private_key_size || 0,
+                signature_size: avgResult.signature_size || 0,
+                ciphertext_size: avgResult.ciphertext_size || 0
+            };
         });
 
         return stats;
     }
 
     /**
-     * Génère un rapport comparatif entre langages
+     * ✅ GÉNÈRE UNE COMPARAISON INTER-LANGAGES
      */
-    generateLanguageComparison(aggregatedData) {
+    generateComparison(allResults) {
         const comparison = {
-            performance_ranking: [],
+            algorithm_coverage: {},
+            performance_comparison: {},
             key_size_comparison: {},
             operation_comparison: {}
         };
 
-        // Classement des performances
-        const languagePerfs = [];
-        for (const [language, stats] of Object.entries(aggregatedData.by_language)) {
-            if (stats.performance && stats.performance.average_total_time > 0) {
-                languagePerfs.push({
-                    language,
-                    average_time: stats.performance.average_total_time,
-                    algorithm_count: stats.total_algorithms
-                });
+        const byLanguage = {};
+        allResults.forEach(result => {
+            const language = result.language || 'Unknown';
+            if (!byLanguage[language]) {
+                byLanguage[language] = [];
             }
-        }
-
-        comparison.performance_ranking = languagePerfs.sort((a, b) => a.average_time - b.average_time);
-
-        // Comparaison des tailles de clés par algorithme
-        aggregatedData.comparative.forEach(comp => {
-            const algorithm = comp.algorithm;
-            comparison.key_size_comparison[algorithm] = {};
-
-            for (const [lang, data] of Object.entries(comp.languages)) {
-                if (data) {
-                    comparison.key_size_comparison[algorithm][lang] = {
-                        public_key_size: data.public_key_size,
-                        private_key_size: data.private_key_size
-                    };
-                }
-            }
+            byLanguage[language].push(result);
         });
 
-        // Comparaison des temps d'opération par algorithme
-        aggregatedData.comparative.forEach(comp => {
-            const algorithm = comp.algorithm;
-            comparison.operation_comparison[algorithm] = {};
+        // Analyse de couverture des algorithmes par langage
+        Object.entries(byLanguage).forEach(([language, results]) => {
+            const algorithms = [...new Set(results.map(r => r.algorithm))];
+            const types = [...new Set(results.map(r => r.type || r.algorithm_type).filter(Boolean))];
 
-            for (const [lang, data] of Object.entries(comp.languages)) {
-                if (data) {
-                    comparison.operation_comparison[algorithm][lang] = {
-                        keygen: data.keygen_avg,
-                        sign: data.sign_avg,
-                        verify: data.verify_avg,
-                        encrypt: data.encrypt_avg,
-                        decrypt: data.decrypt_avg
-                    };
-                }
-            }
+            comparison.algorithm_coverage[language] = {
+                total_algorithms: algorithms.length,
+                algorithms: algorithms,
+                types_covered: types,
+                coverage_percentage: (algorithms.length / [...new Set(allResults.map(r => r.algorithm))].length) * 100
+            };
         });
 
         return comparison;
     }
 
     /**
-     * Exporte les résultats agrégés en JSON
+     * ✅ EXTRAIT LE LANGAGE DU NOM DE FICHIER
+     */
+    extractLanguageFromFilename(filename) {
+        const basename = path.basename(filename).toLowerCase();
+
+        if (basename.includes('python')) return 'Python';
+        if (basename.includes('go')) return 'Go';
+        if (basename.includes('rust')) return 'Rust';
+
+        return 'Unknown';
+    }
+
+    /**
+     * ✅ CALCULE LA MOYENNE D'UN CHAMP
+     */
+    calculateAverage(results, field) {
+        const values = results.map(r => parseFloat(r[field]) || 0).filter(v => v > 0);
+        return values.length > 0 ? values.reduce((sum, v) => sum + v, 0) / values.length : 0;
+    }
+
+    /**
+     * ✅ ANALYSE SPÉCIFIQUE KEM
+     */
+    async getKEMAnalysis(benchmarkId) {
+        try {
+            const results = await this.getBenchmarkResults(benchmarkId);
+            if (!results?.data?.all_results) {
+                return { kemResults: [], analysis: null };
+            }
+
+            const kemResults = results.data.all_results.filter(r =>
+                r.subtype === 'KEM' ||
+                (r.algorithm && (r.algorithm.includes('KEM') || r.algorithm.includes('ECDH') || r.algorithm.includes('Kyber')))
+            );
+
+            const analysis = {};
+
+            // Grouper par algorithme
+            const byAlgorithm = {};
+            kemResults.forEach(result => {
+                if (!byAlgorithm[result.algorithm]) {
+                    byAlgorithm[result.algorithm] = [];
+                }
+                byAlgorithm[result.algorithm].push(result);
+            });
+
+            // Analyser chaque algorithme
+            Object.entries(byAlgorithm).forEach(([algorithm, results]) => {
+                analysis[algorithm] = {
+                    count: results.length,
+                    avg_keygen_time: this.calculateAverage(results, 'keygen_avg'),
+                    avg_encrypt_time: this.calculateAverage(results, 'encrypt_avg'),
+                    avg_decrypt_time: this.calculateAverage(results, 'decrypt_avg'),
+                    avg_public_key_size: this.calculateAverage(results, 'public_key_size'),
+                    avg_private_key_size: this.calculateAverage(results, 'private_key_size'),
+                    avg_ciphertext_size: this.calculateAverage(results, 'ciphertext_size'),
+                    languages: results.map(r => r.language).filter((v, i, a) => a.indexOf(v) === i)
+                };
+
+                // Calculer l'overhead si disponible
+                if (results[0] && results[0].ciphertext_overhead_bytes) {
+                    analysis[algorithm].overhead_percentage = {
+                        avg: this.calculateAverage(results, 'ciphertext_overhead_bytes'),
+                        relative: results[0].ciphertext_size ?
+                            ((results[0].ciphertext_size / results[0].shared_secret_size_bytes) - 1) * 100 : 0
+                    };
+                }
+            });
+
+            return { kemResults, analysis };
+
+        } catch (error) {
+            console.error(`Error in KEM analysis:`, error);
+            throw error;
+        }
+    }
+
+    /**
+     * ✅ EXPORTE LES RÉSULTATS AGRÉGÉS
      */
     async exportAggregatedResults(benchmarkId, aggregatedData, outputDir) {
         try {
@@ -491,7 +532,13 @@ class AggregatorService {
                 benchmark_id: benchmarkId,
                 timestamp: new Date().toISOString(),
                 aggregated_data: aggregatedData,
-                language_comparison: this.generateLanguageComparison(aggregatedData)
+                metadata: {
+                    version: "2.0",
+                    export_format: "webapp_aggregated_results",
+                    total_results: aggregatedData.all_results ? aggregatedData.all_results.length : 0,
+                    languages: aggregatedData.summary ? aggregatedData.summary.language_list : [],
+                    algorithms: aggregatedData.summary ? aggregatedData.summary.algorithm_list : []
+                }
             };
 
             await fs.writeFile(exportFile, JSON.stringify(exportData, null, 2));
@@ -503,41 +550,6 @@ class AggregatorService {
             throw error;
         }
     }
-
-    /**
-     * Obtient un résumé rapide des résultats
-     */
-    getResultsSummary(aggregatedData) {
-        if (!aggregatedData || !aggregatedData.summary) {
-            return {
-                status: 'no_data',
-                message: 'No aggregated data available'
-            };
-        }
-
-        const summary = aggregatedData.summary;
-        const topPerformers = {};
-
-        // Trouver les meilleurs performers par catégorie
-        if (aggregatedData.by_language) {
-            for (const [language, stats] of Object.entries(aggregatedData.by_language)) {
-                if (stats.performance && stats.performance.fastest_algorithm) {
-                    if (!topPerformers[language]) topPerformers[language] = {};
-                    topPerformers[language].fastest = stats.performance.fastest_algorithm;
-                }
-            }
-        }
-
-        return {
-            status: 'success',
-            total_algorithms: summary.total_algorithms,
-            total_results: summary.total_runs,
-            languages_tested: summary.languages,
-            algorithm_types: summary.algorithm_types,
-            top_performers: topPerformers,
-            timestamp: new Date().toISOString()
-        };
-    }
 }
 
-module.exports = new AggregatorService();
+module.exports = AggregatorService;
