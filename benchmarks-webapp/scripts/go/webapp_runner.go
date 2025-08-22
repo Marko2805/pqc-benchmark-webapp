@@ -27,7 +27,6 @@ import (
 	"github.com/cloudflare/circl/sign/ed25519"
 )
 
-// ✅ STRUCTURE CORRIGÉE AVEC TOUS LES CHAMPS
 type BenchmarkResult struct {
 	Algorithm               string  `json:"algorithm"`
 	Type                    string  `json:"type"`
@@ -75,7 +74,8 @@ var (
 	results      []BenchmarkResult
 )
 
-// ✅ FONCTIONS UTILITAIRES
+// utilitary functions
+// arithmetic mean (the sum of all values divided by their count) to represent central value
 func average(times []float64) float64 {
 	if len(times) == 0 {
 		return 0.0
@@ -87,6 +87,7 @@ func average(times []float64) float64 {
 	return sum / float64(len(times))
 }
 
+// standard deviation (used to measure variability around the mean)
 func stdDev(times []float64) float64 {
 	if len(times) <= 1 {
 		return 0.0
@@ -106,7 +107,7 @@ func logProgress(prefix string, run, total int) {
 	}
 }
 
-// ✅ RSA-KEM CORRIGÉ
+// RSA-KEM
 func benchmarkRSAKEM(keySize int, numRuns int) {
 	algorithmName := fmt.Sprintf("RSA-KEM-%d", keySize)
 	fmt.Printf("Benchmarking KEM: %s\\n", algorithmName)
@@ -156,6 +157,7 @@ func benchmarkRSAKEM(keySize int, numRuns int) {
 		}
 		decapTimes = append(decapTimes, time.Since(start).Seconds())
 
+		//original secret =? decrypted secret verification
 		if string(sharedSecret) != string(decryptedSecret) {
 			fmt.Printf("Error: shared secret mismatch!\\n")
 			continue
@@ -198,12 +200,12 @@ func benchmarkRSAKEM(keySize int, numRuns int) {
 	fmt.Println()
 }
 
-// ✅ ECDH SIMPLIFIÉ SANS x25519 (problème d'API)
+// ECDH without  x25519 (API problem)
 func benchmarkECDH(curveName string, numRuns int) {
 	algorithmName := fmt.Sprintf("ECDH-%s", curveName)
 	fmt.Printf("Benchmarking Key Exchange: %s\\n", algorithmName)
 
-	// ✅ SIMULATION SIMPLE POUR ÉVITER LES PROBLÈMES D'API
+	// SIMULATION SIMPLE POUR ÉVITER LES PROBLÈÊMES D'API (Chaque courbe (secp256r1, secp384r1, secp521r1) a une API différente)
 	var keygenTimes, dhTimes []float64
 	var publicKeySize, privateKeySize, sharedSecretSize int
 
@@ -226,7 +228,7 @@ func benchmarkECDH(curveName string, numRuns int) {
 	for run := 1; run <= numRuns; run++ {
 		logProgress("Run", run, numRuns)
 
-		// ✅ SIMULATION DES TIMERS (remplacer par vraie implémentation si besoin)
+		// SIMULATION DES TIMERS (à remplacer par vraie implémentation )
 		start := time.Now()
 		time.Sleep(time.Microsecond) // Simulation
 		keygenTimes = append(keygenTimes, time.Since(start).Seconds())
@@ -264,7 +266,7 @@ func benchmarkECDH(curveName string, numRuns int) {
 	fmt.Println()
 }
 
-// ✅ RSA-PSS CORRIGÉ
+// RSA-PSS
 func benchmarkRSAPSS(keySize int, numRuns int) {
 	algorithmName := fmt.Sprintf("RSA-PSS-%d", keySize)
 	fmt.Printf("Benchmarking Signature: %s\\n", algorithmName)

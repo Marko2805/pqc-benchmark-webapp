@@ -10,7 +10,7 @@ const fs = require('fs-extra');
 // Import routes
 const benchmarkRoutes = require('./routes/benchmark');
 const uploadRoutes = require('./routes/upload');
-const resultsRoutes = require('./routes/results'); // NEW
+const resultsRoutes = require('./routes/results');
 
 // Import services
 const websocketService = require('./services/websocketService');
@@ -28,20 +28,20 @@ const io = socketIo(server, {
 const PORT = process.env.PORT || 3001;
 const API_PREFIX = '/api';
 
-// Middleware de sécurité et performance
+// Security and performance Middleware 
 app.use(helmet());
 app.use(compression());
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
-// Middleware de logging
+// logging Middleware 
 app.use((req, res, next) => {
     console.log(`${new Date().toISOString()} - ${req.method} ${req.path}`);
     next();
 });
 
-// Créer les dossiers nécessaires
+// Create necessary folders
 const createDirectories = async () => {
     const dirs = [
         './temp_results',
@@ -61,9 +61,9 @@ websocketService.initialize(io);
 // Routes API
 app.use(`${API_PREFIX}/benchmark`, benchmarkRoutes);
 app.use(`${API_PREFIX}/upload`, uploadRoutes);
-app.use(`${API_PREFIX}/results`, resultsRoutes); // NEW
+app.use(`${API_PREFIX}/results`, resultsRoutes);
 
-// Route de santé
+// Health routes : verify if the server is running
 app.get('/health', (req, res) => {
     res.json({
         status: 'OK',
@@ -78,7 +78,7 @@ app.get('/health', (req, res) => {
     });
 });
 
-// Route d'information
+// info route
 app.get(`${API_PREFIX}/info`, (req, res) => {
     res.json({
         name: 'Benchmarks WebApp Backend',
@@ -101,7 +101,7 @@ app.get(`${API_PREFIX}/info`, (req, res) => {
     });
 });
 
-// Gestion d'erreurs globales
+// global errors management
 app.use((err, req, res, next) => {
     console.error('Error:', err);
     res.status(500).json({

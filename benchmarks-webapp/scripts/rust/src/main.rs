@@ -8,58 +8,66 @@ use serde::{Serialize};
 use csv::Writer;
 use chrono::{DateTime, Utc};
 
-// FIXED: Correct RSA imports with required traits
+// Classical cryptography imports with proper trait requirements
 use rsa::{RsaPrivateKey, RsaPublicKey, Oaep};
-use rsa::pkcs8::{EncodePrivateKey, EncodePublicKey}; // Import required traits
+use rsa::pkcs8::{EncodePrivateKey, EncodePublicKey};
 use rsa::sha2::Sha256;
 use rsa::signature::SignatureEncoding;
 
-
-// Other cryptographic imports
+// Elliptic curve and signature algorithm imports
 use p256::ecdh::EphemeralSecret as P256EphemeralSecret;
 use p256::elliptic_curve::sec1::ToEncodedPoint;
 use ed25519_dalek::{SigningKey, Signature, Signer, Verifier};
 
-// liboqs for post-quantum cryptography
+// Post-quantum cryptography library
 use oqs;
 
+/// Comprehensive benchmark result structure storing all performance metrics and algorithm characteristics
+/// Compatible with webapp backend format for cross-language comparison
 #[derive(Debug, Clone, Serialize)]
 struct BenchmarkResult {
-    algorithm: String,
-    algorithm_type: String,
-    subtype: String,
-    language: String,
-    input_type: String,
-    input_size_bytes: usize,
-    data_size: usize,
+    algorithm: String,              // Algorithm name (e.g., "RSA-KEM-2048", "Ed25519")
+    algorithm_type: String,         // "Classical" or "Post-Quantum"
+    subtype: String,               // "KEM", "Signature", or "KeyExchange"
+    language: String,              // "Rust"
+    input_type: String,            // Type of test data used
+    input_size_bytes: usize,       // Size of input data in bytes
+    data_size: usize,              // Size of data being processed
+    
+    // Timing statistics in seconds (mean and standard deviation)
     keygen_avg: f64,
     keygen_std: f64,
     sign_avg: f64,
     sign_std: f64,
     verify_avg: f64,
     verify_std: f64,
-    encrypt_avg: f64,
+    encrypt_avg: f64,              // Also used for encapsulation
     encrypt_std: f64,
-    decrypt_avg: f64,
+    decrypt_avg: f64,              // Also used for decapsulation
     decrypt_std: f64,
+    
+    // Cryptographic artifact sizes in bytes
     public_key_size: usize,
     private_key_size: usize,
     signature_size: usize,
     ciphertext_size: usize,
     ciphertext_size_bytes: usize,
     shared_secret_size_bytes: usize,
-    ciphertext_overhead_bytes: usize,
+    ciphertext_overhead_bytes: usize,  // Extra bytes beyond the payload
 }
 
+/// Input data manager for handling test data generation and storage
+/// Supports multiple data types for varied cryptographic testing scenarios
 #[derive(Debug, Clone)]
 struct InputManager {
-    data: Vec<u8>,
-    size_bytes: usize,
-    source_type: String,
-    source_info: HashMap<String, String>,
+    data: Vec<u8>,                    // The actual test data bytes
+    size_bytes: usize,                // Size of the test data
+    source_type: String,              // Source type identifier
+    source_info: HashMap<String, String>,  // Additional metadata
 }
 
 impl InputManager {
+    /// Create a new empty InputManager instance
     fn new() -> Self {
         Self {
             data: Vec::new(),
@@ -69,6 +77,8 @@ impl InputManager {
         }
     }
 
+    /// Generate synthetic test data of specified size and type
+    /// Supports text patterns, random bytes, and zero-filled data for different testing scenarios
     fn generate_test_data(&mut self, size: usize, data_type: &str) {
         self.size_bytes = size;
         self.source_type = "generated".to_string();
@@ -77,20 +87,24 @@ impl InputManager {
 
         match data_type {
             "text" => {
+                // Generate repeating text pattern for realistic text-based cryptographic testing
                 let pattern = "Alice and Bob walk into a cryptography conference. ";
                 let repeat_count = (size / pattern.len()) + 1;
                 let text = pattern.repeat(repeat_count);
                 self.data = text.bytes().take(size).collect();
             }
             "random" => {
+                // Generate cryptographically secure random bytes
                 let mut rng = OsRng;
                 self.data = vec![0u8; size];
                 rng.fill_bytes(&mut self.data);
             }
             "zero" => {
+                // Generate zero-filled data for baseline testing
                 self.data = vec![0u8; size];
             }
             _ => {
+                // Default fallback to simple test pattern
                 let pattern = "Test data pattern. ";
                 let repeat_count = (size / pattern.len()) + 1;
                 let text = pattern.repeat(repeat_count);
@@ -102,6 +116,8 @@ impl InputManager {
     }
 }
 
+/// Calculate arithmetic mean of timing measurements
+/// Used to determine average performance across multiple benchmark runs
 fn calculate_average(durations: &[Duration]) -> f64 {
     if durations.is_empty() {
         return 0.0;
@@ -110,6 +126,8 @@ fn calculate_average(durations: &[Duration]) -> f64 {
     sum.as_secs_f64() / durations.len() as f64
 }
 
+/// Calculate standard deviation of timing measurements
+/// Provides insight into performance consistency and system variance
 fn calculate_std_dev(durations: &[Duration]) -> f64 {
     if durations.len() <= 1 {
         return 0.0;
@@ -126,9 +144,12 @@ fn calculate_std_dev(durations: &[Duration]) -> f64 {
     variance.sqrt()
 }
 
+/// Parse command-line algorithm specification into categorized lists
+/// Supports filtering by algorithm type (classical vs post-quantum) and specific algorithms
 fn parse_algorithms(algorithms_str: &str) -> HashMap<String, Vec<String>> {
     let mut algorithms = HashMap::new();
     
+    // Default to all algorithms if none specified
     if algorithms_str.is_empty() || algorithms_str.to_lowercase() == "all" {
         algorithms.insert("classical".to_string(), vec!["all".to_string()]);
         algorithms.insert("postQuantum".to_string(), vec!["all".to_string()]);
@@ -137,6 +158,7 @@ fn parse_algorithms(algorithms_str: &str) -> HashMap<String, Vec<String>> {
 
     let parts: Vec<String> = algorithms_str.split(',').map(|s| s.trim().to_lowercase()).collect();
 
+    // Categorize algorithms by type
     for part in parts {
         match part.as_str() {
             "rsa-kem" | "rsa-pss" | "ecdh" | "ed25519" => {
@@ -159,6 +181,7 @@ fn parse_algorithms(algorithms_str: &str) -> HashMap<String, Vec<String>> {
         }
     }
 
+    // Ensure at least classical algorithms are included if parsing results in empty set
     if algorithms.is_empty() {
         algorithms.insert("classical".to_string(), vec!["all".to_string()]);
     }
@@ -166,7 +189,10 @@ fn parse_algorithms(algorithms_str: &str) -> HashMap<String, Vec<String>> {
     algorithms
 }
 
-// FIXED: RSA-KEM implementation
+// Classical Cryptography Benchmark Functions
+
+/// Benchmark RSA-based Key Encapsulation Mechanism
+/// Simulates secure key exchange using RSA-OAEP encryption with fixed shared secret size
 fn benchmark_rsa_kem(key_size: usize, num_runs: usize, input_data: &[u8]) -> Result<BenchmarkResult, Box<dyn Error>> {
     println!("Benchmarking KEM: RSA-KEM-{}", key_size);
     
@@ -174,32 +200,32 @@ fn benchmark_rsa_kem(key_size: usize, num_runs: usize, input_data: &[u8]) -> Res
     let mut encap_times = Vec::new();
     let mut decap_times = Vec::new();
     
-    let shared_secret_size = 32; // Fixed 32-byte shared secret for KEM
+    let shared_secret_size = 32; // Fixed 32-byte (256-bit) shared secret for consistency
     let mut ciphertext_size = 0;
     let mut public_key_size = 0;
     let mut private_key_size = 0;
     
     println!("  Using shared secret size: {} bytes", shared_secret_size);
 
-    for run in 0..num_runs {  // ✅ FIXED: Changed from _run to run
+    for run in 0..num_runs {
         println!("  Run {}/{}...", run + 1, num_runs);
 
-        // Key Generation
+        // Key Generation with precision timing
         let start = Instant::now();
         let mut rng = OsRng;
         let private_key = RsaPrivateKey::new(&mut rng, key_size)?;
         let public_key = RsaPublicKey::from(&private_key);
         keygen_times.push(start.elapsed());
 
-        // Calculate key sizes on first run
-        if run == 0 {  // ✅ FIXED: Now using run variable
+        // Calculate serialized key sizes on first run
+        if run == 0 {
             let private_der = private_key.to_pkcs8_der()?;
             let public_der = public_key.to_public_key_der()?;
             private_key_size = private_der.as_bytes().len();
             public_key_size = public_der.as_bytes().len();
         }
 
-        // KEM Encapsulation: Generate random 32-byte key and encrypt it
+        // KEM Encapsulation: Generate random shared secret and encrypt it
         let mut shared_secret = vec![0u8; shared_secret_size];
         rng.fill_bytes(&mut shared_secret);
         
@@ -208,17 +234,17 @@ fn benchmark_rsa_kem(key_size: usize, num_runs: usize, input_data: &[u8]) -> Res
         let ciphertext = public_key.encrypt(&mut rng, padding, &shared_secret)?;
         encap_times.push(start.elapsed());
 
-        if run == 0 {  // ✅ FIXED: Now using run variable
+        if run == 0 {
             ciphertext_size = ciphertext.len();
         }
 
-        // KEM Decapsulation
+        // KEM Decapsulation: Decrypt to recover shared secret
         let start = Instant::now();
         let padding = Oaep::new::<Sha256>();
         let decrypted_secret = private_key.decrypt(padding, &ciphertext)?;
         decap_times.push(start.elapsed());
 
-        // Verify shared secret
+        // Verify correctness of key encapsulation mechanism
         if shared_secret != decrypted_secret {
             return Err("RSA-KEM shared secret mismatch!".into());
         }
@@ -251,11 +277,12 @@ fn benchmark_rsa_kem(key_size: usize, num_runs: usize, input_data: &[u8]) -> Res
         ciphertext_overhead_bytes: ciphertext_size - shared_secret_size,
     };
 
+    // Display results to user
     println!("Results for RSA-KEM-{}:", key_size);
     println!("    Data size:      {} bytes", shared_secret_size);
-    println!("    Key Generation: {:.6}s ± {:.6}s", result.keygen_avg, result.keygen_std);
-    println!("    Encapsulation:  {:.6}s ± {:.6}s", result.encrypt_avg, result.encrypt_std);
-    println!("    Decapsulation:  {:.6}s ± {:.6}s", result.decrypt_avg, result.decrypt_std);
+    println!("    Key Generation: {:.6}s +/- {:.6}s", result.keygen_avg, result.keygen_std);
+    println!("    Encapsulation:  {:.6}s +/- {:.6}s", result.encrypt_avg, result.encrypt_std);
+    println!("    Decapsulation:  {:.6}s +/- {:.6}s", result.decrypt_avg, result.decrypt_std);
     println!("    Public Key:     {} bytes", public_key_size);
     println!("    Private Key:    {} bytes", private_key_size);
     println!("    Ciphertext:     {} bytes", ciphertext_size);
@@ -266,7 +293,8 @@ fn benchmark_rsa_kem(key_size: usize, num_runs: usize, input_data: &[u8]) -> Res
     Ok(result)
 }
 
-// FIXED: RSA-PSS implementation
+/// Benchmark RSA-PSS digital signature scheme
+/// PSS (Probabilistic Signature Scheme) provides better security than PKCS#1 v1.5
 fn benchmark_rsa_pss(key_size: usize, num_runs: usize, input_data: &[u8]) -> Result<BenchmarkResult, Box<dyn Error>> {
     use rsa::pss::{BlindedSigningKey, VerifyingKey};
     use rsa::signature::{RandomizedSigner, Verifier as RsaVerifier};
@@ -282,10 +310,10 @@ fn benchmark_rsa_pss(key_size: usize, num_runs: usize, input_data: &[u8]) -> Res
     let mut private_key_size = 0;
     let mut signature_size = 0;
 
-    for run in 0..num_runs {  // ✅ FIXED: Changed from _run to run
+    for run in 0..num_runs {
         println!("  Run {}/{}...", run + 1, num_runs);
 
-        // Key Generation
+        // Key Generation with precision timing
         let start = Instant::now();
         let mut rng = OsRng;
         let private_key = RsaPrivateKey::new(&mut rng, key_size)?;
@@ -293,27 +321,27 @@ fn benchmark_rsa_pss(key_size: usize, num_runs: usize, input_data: &[u8]) -> Res
         keygen_times.push(start.elapsed());
 
         // Calculate key sizes on first run
-        if run == 0 {  // ✅ FIXED: Now using run variable
+        if run == 0 {
             let private_der = private_key.to_pkcs8_der()?;
             let public_der = public_key.to_public_key_der()?;
             private_key_size = private_der.as_bytes().len();
             public_key_size = public_der.as_bytes().len();
         }
 
-        // Create signing and verifying keys
+        // Create PSS signing and verifying keys
         let signing_key = BlindedSigningKey::<Sha256>::new(private_key);
         let verifying_key = VerifyingKey::<Sha256>::new(public_key);
 
-        // Signing
+        // Digital signing with precision timing
         let start = Instant::now();
         let signature = signing_key.sign_with_rng(&mut rng, input_data);
         sign_times.push(start.elapsed());
 
-        if run == 0 {  // ✅ FIXED: Now using run variable
+        if run == 0 {
             signature_size = signature.to_bytes().len();
         }
 
-        // Verification
+        // Signature verification with precision timing
         let start = Instant::now();
         let verification_result = verifying_key.verify(input_data, &signature);
         verify_times.push(start.elapsed());
@@ -352,9 +380,9 @@ fn benchmark_rsa_pss(key_size: usize, num_runs: usize, input_data: &[u8]) -> Res
 
     println!("Results for RSA-PSS-{}:", key_size);
     println!("    Data signed:    {} bytes", input_data.len());
-    println!("    Key Generation: {:.6}s ± {:.6}s", result.keygen_avg, result.keygen_std);
-    println!("    Signing:        {:.6}s ± {:.6}s", result.sign_avg, result.sign_std);
-    println!("    Verification:   {:.6}s ± {:.6}s", result.verify_avg, result.verify_std);
+    println!("    Key Generation: {:.6}s +/- {:.6}s", result.keygen_avg, result.keygen_std);
+    println!("    Signing:        {:.6}s +/- {:.6}s", result.sign_avg, result.sign_std);
+    println!("    Verification:   {:.6}s +/- {:.6}s", result.verify_avg, result.verify_std);
     println!("    Public Key:     {} bytes", public_key_size);
     println!("    Private Key:    {} bytes", private_key_size);
     println!("    Signature:      {} bytes", signature_size);
@@ -363,7 +391,8 @@ fn benchmark_rsa_pss(key_size: usize, num_runs: usize, input_data: &[u8]) -> Res
     Ok(result)
 }
 
-// ✅ FIXED: Ed25519 implementation with correct key generation
+/// Benchmark Ed25519 digital signature algorithm
+/// Ed25519 is a modern, fast Edwards-curve signature scheme with fixed key sizes
 fn benchmark_ed25519(num_runs: usize, input_data: &[u8]) -> Result<BenchmarkResult, Box<dyn Error>> {
     println!("Benchmarking Signature: Ed25519");
     
@@ -371,14 +400,15 @@ fn benchmark_ed25519(num_runs: usize, input_data: &[u8]) -> Result<BenchmarkResu
     let mut sign_times = Vec::new();
     let mut verify_times = Vec::new();
     
+    // Ed25519 has fixed sizes defined by the specification
     let public_key_size = 32;
     let private_key_size = 32;
     let signature_size = 64;
 
-    for run in 0..num_runs {  // ✅ FIXED: Changed from _run to run
+    for run in 0..num_runs {
         println!("  Run {}/{}...", run + 1, num_runs);
 
-        // Key Generation - ✅ FIXED: Proper Ed25519 key generation
+        // Key Generation with proper entropy generation
         let start = Instant::now();
         let mut rng = OsRng;
         let mut secret_bytes = [0u8; 32];
@@ -387,12 +417,12 @@ fn benchmark_ed25519(num_runs: usize, input_data: &[u8]) -> Result<BenchmarkResu
         let verifying_key = signing_key.verifying_key();
         keygen_times.push(start.elapsed());
 
-        // Signing
+        // Digital signing with precision timing
         let start = Instant::now();
         let signature: Signature = signing_key.sign(input_data);
         sign_times.push(start.elapsed());
 
-        // Verification
+        // Signature verification with precision timing
         let start = Instant::now();
         let verification_result = verifying_key.verify(input_data, &signature);
         verify_times.push(start.elapsed());
@@ -431,9 +461,9 @@ fn benchmark_ed25519(num_runs: usize, input_data: &[u8]) -> Result<BenchmarkResu
 
     println!("Results for Ed25519:");
     println!("    Data signed:    {} bytes", input_data.len());
-    println!("    Key Generation: {:.6}s ± {:.6}s", result.keygen_avg, result.keygen_std);
-    println!("    Signing:        {:.6}s ± {:.6}s", result.sign_avg, result.sign_std);
-    println!("    Verification:   {:.6}s ± {:.6}s", result.verify_avg, result.verify_std);
+    println!("    Key Generation: {:.6}s +/- {:.6}s", result.keygen_avg, result.keygen_std);
+    println!("    Signing:        {:.6}s +/- {:.6}s", result.sign_avg, result.sign_std);
+    println!("    Verification:   {:.6}s +/- {:.6}s", result.verify_avg, result.verify_std);
     println!("    Public Key:     {} bytes", public_key_size);
     println!("    Private Key:    {} bytes", private_key_size);
     println!("    Signature:      {} bytes", signature_size);
@@ -442,6 +472,8 @@ fn benchmark_ed25519(num_runs: usize, input_data: &[u8]) -> Result<BenchmarkResu
     Ok(result)
 }
 
+/// Benchmark Elliptic Curve Diffie-Hellman key exchange using P-256 curve
+/// Tests key generation and shared secret computation for secure key exchange
 fn benchmark_ecdh_p256(num_runs: usize, input_data: &[u8]) -> Result<BenchmarkResult, Box<dyn Error>> {
     let algorithm_name = "ECDH-SECP256R1";
     println!("Benchmarking Key Exchange: {}", algorithm_name);
@@ -453,34 +485,35 @@ fn benchmark_ecdh_p256(num_runs: usize, input_data: &[u8]) -> Result<BenchmarkRe
     let mut private_key_size = 0;
     let mut shared_secret_size = 0;
 
-    for run in 0..num_runs {  // ✅ FIXED: Changed from _run to run
+    for run in 0..num_runs {
         println!("  Run {}/{}...", run + 1, num_runs);
 
-        // Key Generation (Alice)
+        // Key Generation (Alice's perspective) with precision timing
         let start = Instant::now();
         let alice_secret = P256EphemeralSecret::random(&mut OsRng);
         let alice_public = alice_secret.public_key();
         keygen_times.push(start.elapsed());
 
-        // Key Generation (Bob) 
+        // Generate Bob's key pair (not timed separately)
         let bob_secret = P256EphemeralSecret::random(&mut OsRng);
         let bob_public = bob_secret.public_key();
 
-        if run == 0 {  // ✅ FIXED: Now using run variable
+        // Calculate key sizes on first run
+        if run == 0 {
             public_key_size = alice_public.as_affine().to_encoded_point(false).as_bytes().len();
             private_key_size = 32; // P256 private key is 32 bytes
         }
 
-        // Key Exchange
+        // Key Exchange: Alice computes shared secret with Bob's public key
         let start = Instant::now();
         let alice_shared_secret = alice_secret.diffie_hellman(&bob_public);
         exchange_times.push(start.elapsed());
 
-        if run == 0 {  // ✅ FIXED: Now using run variable
+        if run == 0 {
             shared_secret_size = alice_shared_secret.raw_secret_bytes().len();
         }
 
-        // Verify (Bob's perspective)
+        // Verification: Bob should compute the same shared secret
         let bob_shared_secret = bob_secret.diffie_hellman(&alice_public);
         if alice_shared_secret.raw_secret_bytes() != bob_shared_secret.raw_secret_bytes() {
             return Err("ECDH key exchange failed!".into());
@@ -515,8 +548,8 @@ fn benchmark_ecdh_p256(num_runs: usize, input_data: &[u8]) -> Result<BenchmarkRe
     };
 
     println!("Results for {}:", algorithm_name);
-    println!("    Key Generation: {:.6}s ± {:.6}s", result.keygen_avg, result.keygen_std);
-    println!("    Key Exchange:   {:.6}s ± {:.6}s", result.encrypt_avg, result.encrypt_std);
+    println!("    Key Generation: {:.6}s +/- {:.6}s", result.keygen_avg, result.keygen_std);
+    println!("    Key Exchange:   {:.6}s +/- {:.6}s", result.encrypt_avg, result.encrypt_std);
     println!("    Public Key:     {} bytes", public_key_size);
     println!("    Private Key:    {} bytes", private_key_size);
     println!("    Shared Secret:  {} bytes", shared_secret_size);
@@ -525,14 +558,18 @@ fn benchmark_ecdh_p256(num_runs: usize, input_data: &[u8]) -> Result<BenchmarkRe
     Ok(result)
 }
 
-// liboqs post-quantum implementations
+// Post-Quantum Cryptography Benchmark Functions using liboqs
+
+/// Benchmark post-quantum Key Encapsulation Mechanism using Kyber (ML-KEM)
+/// Tests NIST-standardized lattice-based KEM algorithms for quantum resistance
 fn benchmark_kyber_kem(algorithm_name: &str, num_runs: usize, input_data: &[u8]) -> Result<BenchmarkResult, Box<dyn Error>> {
     println!("Benchmarking KEM: {}", algorithm_name);
     
+    // Initialize the appropriate Kyber algorithm variant
     let kem = oqs::kem::Kem::new(match algorithm_name {
-        "Kyber512" => oqs::kem::Algorithm::Kyber512,
-        "Kyber768" => oqs::kem::Algorithm::Kyber768,
-        "Kyber1024" => oqs::kem::Algorithm::Kyber1024,
+        "Kyber512" => oqs::kem::Algorithm::Kyber512,   // Security level 1
+        "Kyber768" => oqs::kem::Algorithm::Kyber768,   // Security level 3
+        "Kyber1024" => oqs::kem::Algorithm::Kyber1024, // Security level 5
         _ => return Err(format!("Unknown Kyber algorithm: {}", algorithm_name).into()),
     })?;
 
@@ -540,30 +577,31 @@ fn benchmark_kyber_kem(algorithm_name: &str, num_runs: usize, input_data: &[u8])
     let mut encap_times = Vec::new();
     let mut decap_times = Vec::new();
     
+    // Get algorithm-specific sizes from liboqs
     let public_key_size = kem.length_public_key();
     let private_key_size = kem.length_secret_key();
     let ciphertext_size = kem.length_ciphertext();
     let shared_secret_size = kem.length_shared_secret();
 
-    for run in 0..num_runs {  // ✅ FIXED: Changed from _run to run
+    for run in 0..num_runs {
         println!("  Run {}/{}...", run + 1, num_runs);
 
-        // Key Generation
+        // Key Generation with precision timing
         let start = Instant::now();
         let (pk, sk) = kem.keypair()?;
         keygen_times.push(start.elapsed());
 
-        // Encapsulation
+        // Encapsulation: Generate shared secret and ciphertext
         let start = Instant::now();
         let (ciphertext, shared_secret) = kem.encapsulate(&pk)?;
         encap_times.push(start.elapsed());
 
-        // Decapsulation
+        // Decapsulation: Recover shared secret from ciphertext
         let start = Instant::now();
         let decapsulated_secret = kem.decapsulate(&sk, &ciphertext)?;
         decap_times.push(start.elapsed());
 
-        // Verify shared secret
+        // Verify correctness of encapsulation/decapsulation
         if shared_secret != decapsulated_secret {
             return Err(format!("{} shared secret mismatch!", algorithm_name).into());
         }
@@ -597,9 +635,9 @@ fn benchmark_kyber_kem(algorithm_name: &str, num_runs: usize, input_data: &[u8])
     };
 
     println!("Results for {}:", algorithm_name);
-    println!("    Key Generation: {:.6}s ± {:.6}s", result.keygen_avg, result.keygen_std);
-    println!("    Encapsulation:  {:.6}s ± {:.6}s", result.encrypt_avg, result.encrypt_std);
-    println!("    Decapsulation:  {:.6}s ± {:.6}s", result.decrypt_avg, result.decrypt_std);
+    println!("    Key Generation: {:.6}s +/- {:.6}s", result.keygen_avg, result.keygen_std);
+    println!("    Encapsulation:  {:.6}s +/- {:.6}s", result.encrypt_avg, result.encrypt_std);
+    println!("    Decapsulation:  {:.6}s +/- {:.6}s", result.decrypt_avg, result.decrypt_std);
     println!("    Public Key:     {} bytes", public_key_size);
     println!("    Private Key:    {} bytes", private_key_size);
     println!("    Ciphertext:     {} bytes", ciphertext_size);
@@ -610,13 +648,16 @@ fn benchmark_kyber_kem(algorithm_name: &str, num_runs: usize, input_data: &[u8])
     Ok(result)
 }
 
+/// Benchmark post-quantum digital signature using Dilithium (ML-DSA)
+/// Tests NIST-standardized lattice-based signature algorithms for quantum resistance
 fn benchmark_dilithium_signature(algorithm_name: &str, num_runs: usize, input_data: &[u8]) -> Result<BenchmarkResult, Box<dyn Error>> {
     println!("Benchmarking Signature: {}", algorithm_name);
     
+    // Initialize the appropriate Dilithium algorithm variant
     let sig = oqs::sig::Sig::new(match algorithm_name {
-        "Dilithium2" => oqs::sig::Algorithm::Dilithium2,
-        "Dilithium3" => oqs::sig::Algorithm::Dilithium3,
-        "Dilithium5" => oqs::sig::Algorithm::Dilithium5,
+        "Dilithium2" => oqs::sig::Algorithm::Dilithium2,  // Security level 2
+        "Dilithium3" => oqs::sig::Algorithm::Dilithium3,  // Security level 3
+        "Dilithium5" => oqs::sig::Algorithm::Dilithium5,  // Security level 5
         _ => return Err(format!("Unknown Dilithium algorithm: {}", algorithm_name).into()),
     })?;
 
@@ -624,24 +665,25 @@ fn benchmark_dilithium_signature(algorithm_name: &str, num_runs: usize, input_da
     let mut sign_times = Vec::new();
     let mut verify_times = Vec::new();
     
+    // Get algorithm-specific sizes from liboqs
     let public_key_size = sig.length_public_key();
     let private_key_size = sig.length_secret_key();
     let signature_size = sig.length_signature();
 
-    for run in 0..num_runs {  // ✅ FIXED: Changed from _run to run
+    for run in 0..num_runs {
         println!("  Run {}/{}...", run + 1, num_runs);
 
-        // Key Generation
+        // Key Generation with precision timing
         let start = Instant::now();
         let (pk, sk) = sig.keypair()?;
         keygen_times.push(start.elapsed());
 
-        // Signing
+        // Digital signing with precision timing
         let start = Instant::now();
         let signature = sig.sign(input_data, &sk)?;
         sign_times.push(start.elapsed());
 
-        // Verification
+        // Signature verification with precision timing
         let start = Instant::now();
         let is_valid = sig.verify(input_data, &signature, &pk).is_ok();
         verify_times.push(start.elapsed());
@@ -680,9 +722,9 @@ fn benchmark_dilithium_signature(algorithm_name: &str, num_runs: usize, input_da
 
     println!("Results for {}:", algorithm_name);
     println!("    Data signed:    {} bytes", input_data.len());
-    println!("    Key Generation: {:.6}s ± {:.6}s", result.keygen_avg, result.keygen_std);
-    println!("    Signing:        {:.6}s ± {:.6}s", result.sign_avg, result.sign_std);
-    println!("    Verification:   {:.6}s ± {:.6}s", result.verify_avg, result.verify_std);
+    println!("    Key Generation: {:.6}s +/- {:.6}s", result.keygen_avg, result.keygen_std);
+    println!("    Signing:        {:.6}s +/- {:.6}s", result.sign_avg, result.sign_std);
+    println!("    Verification:   {:.6}s +/- {:.6}s", result.verify_avg, result.verify_std);
     println!("    Public Key:     {} bytes", public_key_size);
     println!("    Private Key:    {} bytes", private_key_size);
     println!("    Signature:      {} bytes", signature_size);
@@ -691,6 +733,10 @@ fn benchmark_dilithium_signature(algorithm_name: &str, num_runs: usize, input_da
     Ok(result)
 }
 
+// Benchmark Orchestration Functions
+
+/// Execute all classical cryptography benchmarks
+/// Includes RSA-based schemes, ECDH key exchange, and Ed25519 signatures
 fn run_classical_benchmarks(
     algorithms: &HashMap<String, Vec<String>>,
     num_runs: usize,
@@ -702,7 +748,7 @@ fn run_classical_benchmarks(
         
         println!("\n--- Key Encapsulation Mechanisms (KEM) ---");
         
-        // RSA-KEM benchmarks
+        // RSA-KEM benchmarks with multiple key sizes for security level comparison
         if should_run_algorithm(classical_algs, "RSA-KEM") {
             for key_size in [2048, 3072, 4096] {
                 match benchmark_rsa_kem(key_size, num_runs, &input_manager.data) {
@@ -712,7 +758,7 @@ fn run_classical_benchmarks(
             }
         }
         
-        // ECDH benchmarks
+        // ECDH key exchange benchmarks
         if should_run_algorithm(classical_algs, "ECDH") {
             match benchmark_ecdh_p256(num_runs, &input_manager.data) {
                 Ok(result) => results.push(result),
@@ -722,7 +768,7 @@ fn run_classical_benchmarks(
         
         println!("\n--- Digital Signatures ---");
         
-        // RSA-PSS benchmarks
+        // RSA-PSS signature benchmarks with multiple key sizes
         if should_run_algorithm(classical_algs, "RSA-PSS") {
             for key_size in [2048, 3072, 4096] {
                 match benchmark_rsa_pss(key_size, num_runs, &input_manager.data) {
@@ -732,7 +778,7 @@ fn run_classical_benchmarks(
             }
         }
         
-        // Ed25519 benchmark
+        // Ed25519 modern signature scheme benchmark
         if should_run_algorithm(classical_algs, "Ed25519") {
             match benchmark_ed25519(num_runs, &input_manager.data) {
                 Ok(result) => results.push(result),
@@ -742,6 +788,8 @@ fn run_classical_benchmarks(
     }
 }
 
+/// Execute all post-quantum cryptography benchmarks
+/// Focuses on NIST-standardized algorithms for quantum resistance
 fn run_postquantum_benchmarks(
     algorithms: &HashMap<String, Vec<String>>,
     num_runs: usize,
@@ -753,7 +801,7 @@ fn run_postquantum_benchmarks(
         
         println!("\n--- liboqs-rust Implementation ---");
         
-        // ML-KEM (Kyber) benchmarks
+        // ML-KEM (Kyber) benchmarks - NIST standardized KEM
         if should_run_algorithm(pq_algs, "ML-KEM") {
             println!("\nBenchmarking KEM: Kyber512");
             match benchmark_kyber_kem("Kyber512", num_runs, &input_manager.data) {
@@ -774,7 +822,7 @@ fn run_postquantum_benchmarks(
             }
         }
         
-        // ML-DSA (Dilithium) benchmarks
+        // ML-DSA (Dilithium) benchmarks - NIST standardized signatures
         if should_run_algorithm(pq_algs, "ML-DSA") {
             match benchmark_dilithium_signature("Dilithium2", num_runs, &input_manager.data) {
                 Ok(result) => results.push(result),
@@ -792,7 +840,7 @@ fn run_postquantum_benchmarks(
             }
         }
         
-        // Note: Falcon and SPHINCS+ would require additional liboqs algorithms
+        // Additional post-quantum algorithms (require extended liboqs support)
         if should_run_algorithm(pq_algs, "Falcon") {
             println!("Note: Falcon algorithms require additional liboqs support");
         }
@@ -803,9 +851,10 @@ fn run_postquantum_benchmarks(
     }
 }
 
+/// Determine if a specific algorithm should be benchmarked based on user selection
 fn should_run_algorithm(algorithms: &[String], algorithm: &str) -> bool {
     if algorithms.is_empty() {
-        return true;
+        return true;  // Run all if none specified
     }
     
     for alg in algorithms {
@@ -816,6 +865,8 @@ fn should_run_algorithm(algorithms: &[String], algorithm: &str) -> bool {
     false
 }
 
+/// Export benchmark results to CSV file with comprehensive metadata
+/// Creates timestamped files compatible with webapp backend analysis
 fn export_to_csv(
     results: &[BenchmarkResult],
     output_dir: &str,
@@ -825,17 +876,18 @@ fn export_to_csv(
     // Create output directory if it doesn't exist
     fs::create_dir_all(output_dir)?;
 
-    // Generate timestamp
+    // Generate timestamp for unique filenames
     let now: DateTime<Utc> = Utc::now();
     let timestamp = now.format("%Y%m%d_%H%M%S").to_string();
     
-    // CSV export
+    // CSV export with all benchmark metrics
     let csv_filename = format!("{}_{}.csv", filename_prefix, timestamp);
     let csv_path = format!("{}/{}", output_dir, csv_filename);
     
     let file = File::create(&csv_path)?;
     let mut wtr = Writer::from_writer(file);
 
+    // CSV headers in exact order required by webapp backend
     let headers = vec![
         "algorithm", "type", "subtype", "language", "input_type", "input_size_bytes",
         "data_size", "keygen_avg", "keygen_std", "sign_avg", "sign_std",
@@ -847,6 +899,7 @@ fn export_to_csv(
 
     wtr.write_record(&headers)?;
 
+    // Write each benchmark result as a CSV row
     for result in results {
         let record = vec![
             result.algorithm.clone(),
@@ -878,7 +931,7 @@ fn export_to_csv(
     }
     wtr.flush()?;
 
-    // JSON export for input info
+    // JSON export for input metadata
     let input_info = serde_json::json!({
         "source_type": input_manager.source_type,
         "size_bytes": input_manager.size_bytes,
@@ -893,22 +946,26 @@ fn export_to_csv(
     fs::write(&json_path, serde_json::to_string_pretty(&input_info)?)?;
 
     println!("Results exported to {} ({} bytes)", csv_path, 
-             fs::metadata(&csv_path)?.len());
+            fs::metadata(&csv_path)?.len());
     println!("Input information exported to {}", json_path);
 
     Ok(csv_path)
 }
 
+/// Display available cryptographic libraries and their status
 fn check_library_availability() {
     println!("\nLibrary availability:");
-    println!("  rsa: ✅ Available");
-    println!("  p256/p384/p521: ✅ Available");
-    println!("  ed25519-dalek: ✅ Available");
-    println!("  liboqs-rust: ✅ Available");
+    println!("  rsa: Available");
+    println!("  p256/p384/p521: Available");
+    println!("  ed25519-dalek: Available");
+    println!("  liboqs-rust: Available");
     println!();
 }
 
+/// Main entry point for the cryptographic benchmarking application
+/// Handles command-line arguments, orchestrates benchmarks, and exports results
 fn main() -> Result<(), Box<dyn Error>> {
+    // Command-line argument parsing using clap
     let matches = Command::new("Rust Cryptographic Benchmarks")
         .version("3.0.0")
         .about("Windows-compatible cryptographic benchmark runner")
@@ -958,12 +1015,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         )
         .get_matches();
 
+    // Extract command-line arguments
     let num_runs = *matches.get_one::<usize>("runs").unwrap();
     let algorithms_str = matches.get_one::<String>("algorithms").unwrap();
     let output_dir = matches.get_one::<String>("output-dir").unwrap();
     let prefix = matches.get_one::<String>("prefix").unwrap();
     let data_type = matches.get_one::<String>("data-type").unwrap();
 
+    // Display startup information
     println!("Starting Cryptographic Benchmarks v3.0 - Windows Edition");
     println!("Rust version: {}", env!("CARGO_PKG_VERSION"));
     println!("Platform: Windows");
@@ -972,26 +1031,27 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("Algorithms: {}", algorithms_str);
     println!("Output directory: {}", output_dir);
 
-    // Setup input data
+    // Setup input data manager
     let mut input_manager = InputManager::new();
 
     if let Some(input_size) = matches.get_one::<usize>("input-size") {
         input_manager.generate_test_data(*input_size, data_type);
     } else {
+        // Default test data size
         input_manager.generate_test_data(1024, "random");
     }
 
-    // Parse algorithms
+    // Parse algorithm specification
     let algorithms = parse_algorithms(algorithms_str);
 
-    // Check library availability
+    // Display library availability status
     check_library_availability();
 
     println!("Input data information:");
     println!("  Source: {}", input_manager.source_type);
     println!("  Size: {} bytes", input_manager.size_bytes);
 
-    // Run benchmarks
+    // Execute benchmarks based on algorithm selection
     let mut results = Vec::new();
 
     if algorithms.contains_key("classical") {
@@ -1002,22 +1062,24 @@ fn main() -> Result<(), Box<dyn Error>> {
         run_postquantum_benchmarks(&algorithms, num_runs, &input_manager, &mut results);
     }
 
-    // Export results
+    // Export results and display completion summary
     if !results.is_empty() {
         let output_file = export_to_csv(&results, output_dir, prefix, &input_manager)?;
         
-        // Summary statistics
+        // Calculate summary statistics
         let mut total_time = 0.0;
         let mut classical_count = 0;
         let mut pq_count = 0;
         
         for result in &results {
+            // Sum all timing measurements for total benchmark time
             total_time += result.keygen_avg;
             total_time += result.sign_avg;
             total_time += result.verify_avg;
             total_time += result.encrypt_avg;
             total_time += result.decrypt_avg;
             
+            // Count algorithms by type
             if result.algorithm_type.contains("Classical") {
                 classical_count += 1;
             } else if result.algorithm_type.contains("Post-Quantum") {
@@ -1025,6 +1087,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
         }
 
+        // Display completion summary
         println!("\n[OK] Benchmarks completed successfully!");
         println!("[OK] {} algorithms benchmarked", results.len());
         println!("[OK] Results saved to: {}", output_file);
@@ -1036,7 +1099,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         println!("[OK] Input data: {} ({} bytes)", input_manager.source_type, input_manager.size_bytes);
         println!("[OK] Final file verification: {} bytes", fs::metadata(&output_file)?.len());
     } else {
-        eprintln!("❌ No benchmarks completed successfully.");
+        eprintln!("No benchmarks completed successfully.");
         std::process::exit(1);
     }
 
